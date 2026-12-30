@@ -129,7 +129,8 @@ export function createTasks(db: Db, machines: Machines, limits: Pick<Config, "pe
       db.removeLane(current.id);
       await letGo(current.machine);
     } else {
-      db.setLane({ state: "saved" }, current.id);
+      // Lanes are in the order of their time, and as a point to go back to this one is the newest.
+      db.setLane({ state: "saved", created: Date.now() }, current.id);
       await machines.sleep(current.machine).catch(() => {});
     }
     db.setTask(task, { status: "choose" });

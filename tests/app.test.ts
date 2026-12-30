@@ -207,6 +207,15 @@ test("every message can be gone back from, with the files of then", async () => 
   await call("POST", `/api/tasks/${id}/back`, { to: task.saved[0].id });
   task = await see(id);
   assert.deepEqual([task.status, task.lanes.length, all.size], ["idle", 1, 1]);
+  // What was the task itself until it was tried three ways comes after the points from before
+  await say(id, "Fourth");
+  await say(id, "Three again", { three: true });
+  await call("POST", `/api/tasks/${id}/keep`, { lane: (await see(id)).lanes[0].id });
+  task = await see(id);
+  assert.deepEqual(task.saved.map((one: any) => one.messages), [1, 2]);
+  await call("POST", `/api/tasks/${id}/back`, { to: task.saved[0].id });
+  task = await see(id);
+  assert.deepEqual([task.saved.length, task.lanes[0].log.filter((entry: any) => entry.kind === "user").length, all.size], [0, 1, 1]);
   for (const text of ["1", "2", "3", "4", "5", "6"]) await say(id, `Message ${text}`);
   assert.equal(all.size, 5);
 });
