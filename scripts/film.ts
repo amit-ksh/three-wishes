@@ -1,7 +1,7 @@
 // Films the workspace as a person uses it, and puts the demo video together. It needs ffmpeg, and Edge or Chrome.
 //   CODE=access-code MAIL=address PIN=file node --experimental-strip-types scripts/film.ts record http://ADDRESS video PART
 //   ELEVENLABS_API_KEY=… node --experimental-strip-types scripts/film.ts cut video [shots FILM]
-// The parts are wish, memory and box, in that order, and speech and kept, which film pieces of
+// The parts are wish, memory, box and save, in that order, and speech and kept, which film pieces of
 // wish again. PIN is where the code from the mail can be read. Before box, `box`
 // in place of `record` opens a window, in which you sign in to Box yourself. SPOKEN is a WAV that the microphone hears.
 import { execFile, execFileSync } from "node:child_process";
@@ -245,21 +245,29 @@ async function record(at: string, out: string, part: string) {
       await read(6);
     }
 
+    if (part === "save") {
+      await page.locator("#tasks a").first().click();
+      await page.locator(".result iframe").waitFor();
+      await page.locator(".arriving").waitFor({ state: "detached", timeout: 60_000 });
+      await still(1000);
+      await begin("save");
+      await press(page.getByRole("button", { name: /^Files/ }));
+      await still(1200);
+      // What the agent made, and not the invoices that came from there
+      await press(page.locator(".files li").filter({ hasText: process.env.SAVE ?? ".html" }).first().getByRole("button", { name: "Save to Box" }));
+      await page.getByRole("link", { name: "Saved. Open in Box" }).waitFor({ timeout: 60_000 });
+      await still(2500);
+    }
+
     if (part === "box") {
       await begin("pick");
       await still(500);
       await press(page.getByRole("button", { name: "From Box" }));
-      const folder = page.getByRole("checkbox", { name: `Pick ${process.env.FOLDER ?? "Invoices"}` });
-      await folder.waitFor();
-      await still(900);
-      await press(page.getByRole("button", { name: process.env.FOLDER ?? "Invoices", exact: true }));
-      await page.getByRole("checkbox").nth(3).waitFor();
-      await still(1800);
-      await press(page.locator("#box-path button").first());
-      await folder.waitFor();
-      await still(500);
-      await press(folder);
-      await still(600);
+      const files = page.getByRole("checkbox", { name: new RegExp(process.env.FILES ?? "^Pick 2026-") });
+      await files.first().waitFor();
+      await still(1200);
+      for (let index = 0; index < (await files.count()); index++) await press(files.nth(index));
+      await still(700);
       await press(page.locator("#box-add"));
       await still(600);
       await start(process.env.TASK ?? "Make a one-page report from these invoices: what the café spends by month and supplier, and what got more expensive");
@@ -268,12 +276,6 @@ async function record(at: string, out: string, part: string) {
       await still(2500);
       await begin("report");
       await read(12);
-      await begin("save");
-      await press(page.getByRole("button", { name: /^Files/ }));
-      await still(1200);
-      await press(page.getByRole("button", { name: "Save to Box" }).nth(Number(process.env.KEEP ?? 0)));
-      await page.getByRole("link", { name: "Saved. Open in Box" }).waitFor({ timeout: 60_000 });
-      await still(2500);
     }
     await begin("end");
   } catch (error) {
@@ -318,7 +320,7 @@ const lengthOf = (file: string) => Number(execFileSync("ffprobe", ["-v", "error"
 
 async function cut(out: string, plan = "shots", film = "three-wishes-demo") {
   const { shots } = JSON.parse(readFileSync(path.join(out, `${plan}.json`), "utf8")) as { shots: Shot[] };
-  const scenes: Scene[] = ["speech", "wish", "kept", "memory", "box"].flatMap((part) => (existsSync(path.join(out, `scenes-${part}.json`)) ? JSON.parse(readFileSync(path.join(out, `scenes-${part}.json`), "utf8")) : []));
+  const scenes: Scene[] = ["speech", "wish", "kept", "memory", "save", "box"].flatMap((part) => (existsSync(path.join(out, `scenes-${part}.json`)) ? JSON.parse(readFileSync(path.join(out, `scenes-${part}.json`), "utf8")) : []));
   const parts = path.join(out, "parts");
   rmSync(parts, { recursive: true, force: true });
   mkdirSync(parts, { recursive: true });
