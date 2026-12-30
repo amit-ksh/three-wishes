@@ -1,0 +1,1 @@
+{ "name": "three-wishes-machine", "private": true, "type": "module", "dependencies": { "jsdom": "31.3.0" } }

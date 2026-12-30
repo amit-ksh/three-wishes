@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Three Wishes</title>
+<meta name="description" content="Say what app you need. Get three that work, and keep one.">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="preload" href="/fonts/display.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/app.css">
+<script src="/app.js" type="module"></script>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="#/">Three Wishes</a>
+  <button class="quiet" id="ai-button" type="button">Connect your AI</button>
+</header>
+<p class="banner" id="stand-in" hidden>Development mode: apps run in this server's own process, not in virtax machines.</p>
+<main id="main"><p class="loading">Loading…</p></main>
+
+<dialog id="ai-dialog" aria-labelledby="ai-title">
+  <form id="ai-form" class="stack">
+    <h2 id="ai-title">Connect your AI</h2>
+    <p class="soft">Your key is encrypted and kept in a cookie in this browser. It reaches our server with your requests and is not stored there. Your wishes are billed to your account with the provider.</p>
+    <label>Provider <select id="ai-provider"></select></label>
+    <label id="ai-url-label" hidden>Address <input id="ai-url" type="url" placeholder="https://example.com/v1" autocomplete="off"></label>
+    <label>API key <input id="ai-key" type="password" autocomplete="off" spellcheck="false"></label>
+    <p id="ai-keys" class="soft"></p>
+    <label id="ai-model-label" hidden>Model <select id="ai-model"></select></label>
+    <p class="error" id="ai-error" role="alert"></p>
+    <div class="row">
+      <button class="main" id="ai-submit">Check key</button>
+      <button type="button" class="quiet" id="ai-close">Cancel</button>
+      <button type="button" class="quiet push" id="ai-forget" hidden>Forget my key</button>
+    </div>
+  </form>
+  <form id="code-form" class="stack code" hidden>
+    <h3>Have an access code?</h3>
+    <div class="row"><input id="code" aria-label="Access code" autocomplete="off"><button class="quiet">Use code</button></div>
+    <p class="error" id="code-error" role="alert"></p>
+  </form>
+</dialog>
+</body>
+</html>

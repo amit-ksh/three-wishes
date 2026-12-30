@@ -1,0 +1,55 @@
+name: ci
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  check:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: npm install -g pnpm@10.33.4 && pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: shellcheck scripts/*.sh
+
+  # A virtax cluster on the runner, sandbar on it, and the app against both.
+  machines:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: amit-ksh/sandbar
+          path: sandbar
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.4"
+          cache: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: sandbar
+      - run: sudo apt-get update -q && sudo apt-get install -qy musl-tools
+      - name: Build sandbar
+        working-directory: sandbar
+        run: |
+          ci/envd.sh bin & envd=$!
+          cargo build --release --locked --target x86_64-unknown-linux-musl
+          wait $envd
+          cp target/x86_64-unknown-linux-musl/release/{sandbard,sandbar-guest,sandbar-metadata} bin/
+      - run: sandbar/ci/cluster.sh sandbar/bin
+      - run: sandbar/ci/gateway.sh sandbar/bin
+      - run: bash scripts/template.sh sandbar/bin
+      - run: npm install -g pnpm@10.33.4 && pnpm install --frozen-lockfile
+      - name: The app on real machines
+        run: |
+          . ~/sandbar-cluster/client.env
+          SANDBAR_URL=https://api.$E2B_DOMAIN SANDBAR_API_KEY=$E2B_API_KEY timeout 300 node --experimental-strip-types scripts/real.ts
+      - if: failure()
+        run: tail -100 ~/sandbar-cluster/gateway.log
