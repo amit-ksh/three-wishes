@@ -183,12 +183,11 @@ async function record(at: string, out: string, part: string) {
       const allDone = page.waitForFunction(() => [...document.querySelectorAll<HTMLElement>(".door footer .main")].every((one) => !one.hidden), undefined, { timeout: 1_200_000 });
       let over = false;
       void allDone.then(() => (over = true), () => (over = true));
-      // Now the work, now the results, as somebody who waits would look.
+      // The camera stands still where both the work and the results are seen: sped up, every move would flicker.
+      await roll(-1);
       while (!over) {
-        await roll(-1);
-        await Promise.race([allDone.catch(() => {}), still(9000)]);
-        await roll(0);
-        await Promise.race([allDone.catch(() => {}), still(6000)]);
+        await Promise.race([allDone.catch(() => {}), still(5000)]);
+        await page.locator("#main").evaluate((node) => (node.scrollTop = node.scrollHeight));
       }
       await allDone;
       await roll(170);
