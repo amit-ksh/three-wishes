@@ -13,7 +13,7 @@ export interface Config {
   /** The image of a machine, for containers on this computer in place of machines */
   image: string;
   /** The AI the host pays for. Everybody else brings a key. */
-  hostAi?: { provider: string; key?: string; baseUrl?: string; model: string };
+  hostAi?: { provider: string; key?: string; baseUrl?: string; model: string; trusted?: boolean };
   accessCode?: string;
   perVisitor: number;
   perDay: number;
@@ -32,7 +32,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   if (!local && !url) throw new Error("Set SANDBAR_URL: containers are for this computer alone");
   const model = env.HOST_AI_MODEL;
   const hostAi = env.HOST_AI_PROVIDER
-    ? { provider: env.HOST_AI_PROVIDER, key: env.HOST_AI_KEY || undefined, baseUrl: trimmed(env.HOST_AI_URL), model: model || "claude-opus-5-6" }
+    ? { provider: env.HOST_AI_PROVIDER, key: env.HOST_AI_KEY || undefined, baseUrl: trimmed(env.HOST_AI_URL), model: model || "claude-opus-5-6", trusted: Boolean(env.HOST_AI_URL) }
     : undefined;
   if (!local && !env.ACCESS_CODE) throw new Error("Set ACCESS_CODE: whoever is let in gets Linux machines with internet access");
   if (!local && hostAi?.provider === "claude-cli") throw new Error("claude-cli is for this machine alone");

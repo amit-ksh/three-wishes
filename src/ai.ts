@@ -55,6 +55,8 @@ export interface AiChoice {
   key?: string;
   baseUrl?: string;
   model: string;
+  /** The address is the host's own setting, such as a connector's, and not a visitor's: it may be an inner one */
+  trusted?: boolean;
 }
 
 /** A problem to be told to the person as it is */
@@ -199,6 +201,7 @@ function claudeHistory(said: Said[]): Anthropic.Beta.BetaMessageParam[] {
 }
 
 function base(choice: AiChoice, local: boolean): string {
+  if (choice.trusted && choice.baseUrl) return choice.baseUrl;
   const given = choice.provider === "custom" || !PROVIDERS[choice.provider]?.baseUrl ? choice.baseUrl : PROVIDERS[choice.provider].baseUrl;
   if (!given) throw new AiProblem("Give the address of the service");
   return parseBaseUrl(given, local).href.replace(/\/+$/, "");
@@ -210,7 +213,7 @@ async function call(choice: AiChoice, local: boolean, path: string, body?: unkno
   if (body) headers["content-type"] = "application/json";
   let answer;
   try {
-    answer = await send(new URL(base(choice, local) + path), { method: body ? "POST" : "GET", headers, body: body ? JSON.stringify(body) : undefined, local, signal, timeoutMs: body ? 480_000 : 20_000 });
+    answer = await send(new URL(base(choice, local) + path), { method: body ? "POST" : "GET", headers, body: body ? JSON.stringify(body) : undefined, local, trusted: choice.trusted, signal, timeoutMs: body ? 480_000 : 20_000 });
   } catch (error) {
     if (error instanceof AiProblem || signal?.aborted) throw error;
     if (error instanceof BlockedUrl) throw new AiProblem(error.message);

@@ -39,6 +39,13 @@ test("an answer that was cut off is no answer", async () => {
   await assert.rejects(connect(choice, true).ask({ system: "s", prompt: "p" }), /ran out of room/);
 });
 
+test("the host's own address may be an inner one, and no visitor can say that theirs is", async () => {
+  answer = (req) => (assert.equal(req.headers.authorization, undefined), [200, { choices: [{ finish_reason: "stop", message: { content: "hello" } }] }]);
+  const { baseUrl } = choice;
+  assert.equal(await connect({ provider: "fireworks", baseUrl, model: "m", trusted: true }, false).ask({ system: "s", prompt: "p" }), "hello");
+  await assert.rejects(connect({ ...choice, baseUrl }, false).ask({ system: "s", prompt: "p" }), /https/);
+});
+
 test("a visitor's address cannot lead inside", async () => {
   for (const url of ["http://sprite.internal/v1", "https://sprite.internal/v1", "https://127.0.0.1/v1", "https://[::1]/", "https://169.254.169.254/", "https://localhost/v1", "http://example.com/v1", "https://example.com:8443/", "https://a:b@example.com/", "https://2130706433/", "nonsense"]) {
     assert.throws(() => parseBaseUrl(url, false), url);

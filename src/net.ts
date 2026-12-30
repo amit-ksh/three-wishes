@@ -54,8 +54,8 @@ export interface Sent {
 }
 
 /** Follows no redirect: that would take the key along. */
-export function send(url: URL, { method = "GET", headers = {}, body, local = false, timeoutMs = 300_000, signal }: { method?: string; headers?: Record<string, string>; body?: string; local?: boolean; timeoutMs?: number; signal?: AbortSignal } = {}): Promise<Sent> {
-  const near = local && ["localhost", "127.0.0.1"].includes(url.hostname);
+export function send(url: URL, { method = "GET", headers = {}, body, local = false, trusted = false, timeoutMs = 300_000, signal }: { method?: string; headers?: Record<string, string>; body?: string; local?: boolean; trusted?: boolean; timeoutMs?: number; signal?: AbortSignal } = {}): Promise<Sent> {
+  const near = trusted || (local && ["localhost", "127.0.0.1"].includes(url.hostname));
   return new Promise((resolve, reject) => {
     const request = (url.protocol === "https:" ? https : http).request(
       url,

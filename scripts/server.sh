@@ -16,9 +16,10 @@ cat <<'TEXT'
 
 sandbar answers on 127.0.0.1:3000 of this server, over plain HTTP. Give it an HTTPS address:
 
-  a host that publishes ports   publish port 3000
-  a server with its own address caddy reverse-proxy --from 203-0-113-10.sslip.io --to 127.0.0.1:3000
-                                (its address with hyphens: sslip.io answers with it, so no domain is needed)
+  bash scripts/front.sh PUBLIC_ADDRESS     no domain is needed: sslip.io answers with an address made of it
+
+virtax takes ports 80 and 443 for its "hosts". They are not used here: take the range named "hosts" out of
+~/sandbar-cluster/cluster.toml and run `./virtax-install-linux-x86_64 up cluster.toml` there once more, before that.
 
 The API key is SANDBAR_API_KEY in ~/sandbar-cluster/gateway.env. Put both into a Custom API connector on Fly.
 TEXT

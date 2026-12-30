@@ -312,6 +312,10 @@ test("a key is kept sealed in the visitor's browser, and used from there", async
   assert.ok(!(await call("GET", "/api/me")).text.includes("sk-ant"));
   await done();
   assert.deepEqual(used, [{ ...choice, model: "claude-opus-5-6" }]);
+  // What a visitor sends along beside it is not taken on.
+  await call("POST", "/api/ai", { provider: "custom", key: "k", baseUrl: "http://sprite.internal/v1", model: "m", trusted: true });
+  await done();
+  assert.equal((used.at(-1) as { trusted?: boolean }).trusted, undefined);
   jar.set("ai", jar.get("ai")!.replace(/^../, "xx"));
   assert.equal((await call("GET", "/api/me")).json.ai, null);
 });

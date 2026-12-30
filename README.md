@@ -49,8 +49,8 @@ you are signed in to.
 
 1. **A server for the machines.** `bash scripts/check-server.sh` says whether it can run virtax, and changes nothing.
    `bash scripts/server.sh SANDBAR` sets it up. **It takes the server over**, so use one you can throw away.
-2. **An HTTPS address for it.** No domain is needed: machines are named in a header, so one ordinary certificate does.
-   `scripts/server.sh` ends by telling how.
+2. **An HTTPS address for it.** `bash scripts/front.sh PUBLIC_ADDRESS`. No domain is needed: machines are named in a
+   header, so one ordinary certificate does. It lets nobody in without the key, and keeps the key from the machines.
 3. **A Custom API connector on Fly.** Base URL: that address. Token: sandbar's API key, as the header `X-Api-Key`.
    Allow the Sprite `three-wishes`.
 4. **The Sprite.** `SANDBAR_URL=<the connector's gateway address> bash scripts/deploy-sprite.sh`. It prints the access
@@ -72,13 +72,11 @@ you are signed in to.
 `pnpm test` needs nothing else. `scripts/real.ts` runs the whole workspace against real virtax machines, with an AI whose
 answers are written down; CI makes a cluster for it on every push. `scripts/walk.ts` does real tasks through the page.
 
-**Not tried yet:** this version on real virtax machines, on a Sprite, and through a connector; and a real key of any
-provider. An earlier version, which made apps only, passed on real virtax machines: a running machine was forked into
-three in 568 ms, and one that slept woke in 316 ms.
+**Not tried yet:** a real key of any AI provider.
 
-What was tried: the tests, and real tasks on a developer's computer, with containers for machines and Claude Opus 5.6
-through Claude Code. Done side by side, a site was tested in 2½ minutes, an app made in 3, a question researched in 5,
-and a poster made three ways in 12.
+What was tried: the tests; `scripts/real.ts` on real virtax machines, in CI and from a Sprite through a connector; and
+real tasks on a developer's computer, with containers for machines and Claude Opus 5.6 through Claude Code. Done side by
+side, a site was tested in 2½ minutes, an app made in 3, a question researched in 5, and a poster made three ways in 12.
 
 ## What was made when
 
