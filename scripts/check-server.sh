@@ -18,5 +18,5 @@ sudo -n true 2>/dev/null && look sudo yes "without a password" || look sudo no "
 memory=$(awk '/MemTotal/ {printf "%d", $2 / 1048576}' /proc/meminfo)
 [ "$memory" -ge 7 ] && look memory yes "$memory GiB" || look memory no "$memory GiB; use 8 GiB or more"
 disk=$(df --output=avail -BG / | tail -1 | tr -dc 0-9)
-[ "$disk" -ge 40 ] && look disk yes "$disk GiB free" || look disk no "$disk GiB free; 40 or more is comfortable"
+[ "$disk" -ge "${LEAST_DISK:-40}" ] && look disk yes "$disk GiB free" || look disk no "$disk GiB free; ${LEAST_DISK:-40} or more is needed"
 exit $bad

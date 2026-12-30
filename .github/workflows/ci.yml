@@ -66,7 +66,11 @@ jobs:
   install:
     runs-on: ubuntu-26.04
     timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash # with pipefail, which the usual one is without
     env:
+      LEAST_DISK: 36
       DOMAIN: three-wishes.test
       CADDY_TLS: internal
       SANDBAR_POOL: 16GiB
@@ -74,7 +78,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Make room
         run: |
-          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache /usr/share/swift /opt/microsoft /opt/google /opt/az /usr/local/share/powershell /usr/local/share/chromium
+          docker image prune -af >/dev/null
           df -h / | tail -1
       - name: Install with one command
         run: cat install.sh | SOURCE=$GITHUB_WORKSPACE REF=$GITHUB_SHA bash | sed -E 's/(Access code +).*/\1(hidden)/'

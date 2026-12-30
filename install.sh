@@ -22,10 +22,10 @@ main() {
   [ "$(uname -m)" = x86_64 ] || { echo "This works on x86-64 servers only" >&2; exit 1; }
 
   echo "== programs this needs"
-  sudo DEBIAN_FRONTEND=noninteractive apt-get update -q >/dev/null
+  sudo NEEDRESTART_SUSPEND=1 DEBIAN_FRONTEND=noninteractive apt-get update -q >/dev/null
   local caddy=; command -v caddy >/dev/null || caddy=new
-  sudo DEBIAN_FRONTEND=noninteractive apt-get install -qy caddy curl git jq openssl python3 >/dev/null
-  command -v docker >/dev/null || sudo DEBIAN_FRONTEND=noninteractive apt-get install -qy docker.io >/dev/null
+  sudo NEEDRESTART_SUSPEND=1 DEBIAN_FRONTEND=noninteractive apt-get install -qy caddy curl git jq openssl python3 >/dev/null
+  command -v docker >/dev/null || sudo NEEDRESTART_SUSPEND=1 DEBIAN_FRONTEND=noninteractive apt-get install -qy docker.io >/dev/null
   # It starts by itself with a page of its own, on ports that are wanted later.
   [ -z "$caddy" ] || sudo systemctl disable --now caddy 2>/dev/null || true
   sudo usermod -aG docker "$(id -un)"

@@ -37,12 +37,15 @@ fi
 
 if [ ! -f "$cluster/.done" ]; then
   say "virtax"
-  room=$(df --output=avail -BG / | tail -1 | tr -dc 0-9)
-  # What is left after the 20 GiB that a worker keeps free, and some for the images: at most 100.
-  pool=$((room - 32 > 100 ? 100 : room - 32))
-  [ "$pool" -ge 16 ] || { echo "The disk is too small: $room GiB are free, and 48 are needed" >&2; exit 1; }
+  if [ -z "${SANDBAR_POOL:-}" ]; then
+    room=$(df --output=avail -BG / | tail -1 | tr -dc 0-9)
+    # What is left after the 20 GiB that a worker keeps free, and some for the images: at most 100.
+    pool=$((room - 32 > 100 ? 100 : room - 32))
+    [ "$pool" -ge 16 ] || { echo "The disk is too small: $room GiB are free, and 48 are needed" >&2; exit 1; }
+    SANDBAR_POOL=${pool}GiB
+  fi
   docker rm -f sandbar-registry >/dev/null 2>&1 || true
-  SANDBAR_POOL=${SANDBAR_POOL:-${pool}GiB} bash "$sandbar/ci/cluster.sh" "$sandbar/bin"
+  SANDBAR_POOL=$SANDBAR_POOL bash "$sandbar/ci/cluster.sh" "$sandbar/bin"
   # virtax takes ports 80 and 443 for its "hosts", which are not used here. The page wants them.
   (
     cd "$cluster"
