@@ -46,6 +46,9 @@ async function ask(fetchImpl: typeof fetch, url: string, method: string, { body,
 
 /** E2B's API, as sandbar serves it. On a Sprite `url` is a connector's gateway, which adds the key. */
 export function sandbar({ url, key, template }: { url: string; key?: string; template: string }, fetchImpl: typeof fetch = fetch): Machines {
+  // A gateway on this same server lets a request into a machine by the machine's name alone. The key is not sent along
+  // then: what runs in there could read it. One that is reached from outside keeps it at its door (scripts/front.sh).
+  const near = ["127.0.0.1", "localhost"].includes(new URL(url).hostname);
   async function api(method: string, path: string, body?: unknown, idempotent = method !== "POST"): Promise<any> {
     for (let attempt = 0; ; attempt++) {
       const answer = await fetchImpl(url + path, {
@@ -90,7 +93,7 @@ export function sandbar({ url, key, template }: { url: string; key?: string; tem
       return made;
     },
     async request(id, method, path, asked = {}) {
-      const answer = await ask(fetchImpl, url + path, method, asked, { ...(key ? { "x-api-key": key } : {}), "e2b-sandbox-id": id, "e2b-sandbox-port": String(PORT) });
+      const answer = await ask(fetchImpl, url + path, method, asked, { ...(key && !near ? { "x-api-key": key } : {}), "e2b-sandbox-id": id, "e2b-sandbox-port": String(PORT) });
       if (answer.status === 502 && answer.body.includes("The sandbox was not found")) throw new MachineGone(id);
       return answer;
     },

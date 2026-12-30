@@ -33,6 +33,15 @@ that can use tools. The key is tried by asking which models it can use, and you 
 The key is encrypted and kept in a cookie that page scripts cannot read. The server uses it for your requests and does
 not store it. Whoever runs the server could still read it, so use a key with a spending limit.
 
+## Put it on a server of your own
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/amit-ksh/three-wishes/main/install.sh | bash
+```
+
+One command, on a fresh Ubuntu 26.04 server that can start virtual machines, such as one on AWS or Azure. It takes the
+server over. [SELF-HOSTING.md](SELF-HOSTING.md) has what it needs, and the commands to get one.
+
 ## Run it on your computer
 
 ```bash
@@ -46,6 +55,8 @@ fork of a container has its files, and not what ran in it. `HOST_AI_PROVIDER=cla
 you are signed in to.
 
 ## Put it online
+
+This is the hackathon's set-up: the workspace on a Fly Sprite, and its machines on a server.
 
 1. **A server for the machines.** `bash scripts/check-server.sh` says whether it can run virtax, and changes nothing.
    `bash scripts/server.sh SANDBAR` sets it up. **It takes the server over**, so use one you can throw away.

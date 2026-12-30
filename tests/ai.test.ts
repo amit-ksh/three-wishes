@@ -117,4 +117,9 @@ test("a server that others reach does not start half set up", () => {
   assert.equal(loadConfig(env).local, false);
   for (const name of ["PUBLIC_URL", "APP_SECRET", "SANDBAR_URL", "ACCESS_CODE"]) assert.throws(() => loadConfig({ ...env, [name]: "" }), new RegExp(name));
   assert.throws(() => loadConfig({ ...env, HOST_AI_PROVIDER: "claude-cli" }), /this machine/);
+  // Behind a proxy on the same server it is no less open to others.
+  const { HOST, ...behind } = { ...env, HOST: "" };
+  assert.equal(loadConfig(behind).local, false);
+  assert.throws(() => loadConfig({ ...behind, ACCESS_CODE: "" }), /ACCESS_CODE/);
+  assert.equal(loadConfig({}).local, true);
 });

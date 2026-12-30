@@ -1,6 +1,7 @@
 // The AI a visitor connected, or the host's: one answer to one prompt, or a talk in which it uses tools.
 import Anthropic from "@anthropic-ai/sdk";
 import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import os from "node:os";
 import { BlockedUrl, parseBaseUrl, send } from "./net.ts";
 
@@ -207,10 +208,12 @@ function base(choice: AiChoice, local: boolean): string {
   return parseBaseUrl(given, local).href.replace(/\/+$/, "");
 }
 
-async function call(choice: AiChoice, local: boolean, path: string, body?: unknown, signal?: AbortSignal): Promise<any> {
+async function call(choice: AiChoice, local: boolean, path: string, body?: unknown, signal?: AbortSignal, session?: string): Promise<any> {
   const headers: Record<string, string> = { accept: "application/json" };
   if (choice.key) headers.authorization = `Bearer ${choice.key}`;
   if (body) headers["content-type"] = "application/json";
+  // Fireworks keeps what a talk repeats with every step, at a fifth of the price, on the server that saw it last.
+  if (session) headers["x-session-affinity"] = session;
   let answer;
   try {
     answer = await send(new URL(base(choice, local) + path), { method: body ? "POST" : "GET", headers, body: body ? JSON.stringify(body) : undefined, local, trusted: choice.trusted, signal, timeoutMs: body ? 480_000 : 20_000 });
@@ -234,7 +237,7 @@ async function call(choice: AiChoice, local: boolean, path: string, body?: unkno
 function compatible(choice: AiChoice, local: boolean): Ai {
   // OpenAI's newer models refuse the old name, and many others know only that one.
   const limit = choice.provider === "openai" ? { max_completion_tokens: 32_000 } : { max_tokens: 32_000 };
-  async function complete(messages: unknown[], signal?: AbortSignal, tools?: Tool[]): Promise<any> {
+  async function complete(messages: unknown[], signal?: AbortSignal, tools?: Tool[], session?: string): Promise<any> {
     const body = {
       model: choice.model,
       ...limit,
@@ -243,16 +246,16 @@ function compatible(choice: AiChoice, local: boolean): Ai {
     };
     let answer: any;
     try {
-      answer = await call(choice, local, "/chat/completions", body, signal);
+      answer = await call(choice, local, "/chat/completions", body, signal, session);
     } catch (error) {
       if (!(error as { retry?: boolean }).retry) throw error;
       await new Promise((resolve) => setTimeout(resolve, 3_000));
-      answer = await call(choice, local, "/chat/completions", body, signal);
+      answer = await call(choice, local, "/chat/completions", body, signal, session);
     }
     const first = answer.choices?.[0];
     if (first?.finish_reason === "length") throw new AiProblem("The AI ran out of room in one answer. Ask for it in smaller parts, or use another model");
     if (!first?.message) throw new AiProblem("The AI answered with nothing. Try another model");
-    console.log(`ai=${choice.provider} input=${answer.usage?.prompt_tokens} output=${answer.usage?.completion_tokens}`);
+    console.log(`ai=${choice.provider} input=${answer.usage?.prompt_tokens} cached=${answer.usage?.prompt_tokens_details?.cached_tokens} output=${answer.usage?.completion_tokens}`);
     return first.message;
   }
   return {
@@ -262,6 +265,7 @@ function compatible(choice: AiChoice, local: boolean): Ai {
       return content;
     },
     talk({ system, said, tools, signal }) {
+      const session = randomUUID();
       const messages: unknown[] = [{ role: "system", content: system }];
       for (const one of said) {
         if (one.kind === "user") messages.push({ role: "user", content: one.text });
@@ -273,7 +277,7 @@ function compatible(choice: AiChoice, local: boolean): Ai {
       }
       return async (results) => {
         for (const one of results) messages.push({ role: "tool", tool_call_id: one.id, content: (one.ok ? "" : "This failed.\n") + (one.output || "(no output)") });
-        const message = await complete(messages, signal, tools);
+        const message = await complete(messages, signal, tools, session);
         // As it came: some providers want what they put into it back.
         messages.push(message);
         const calls = (message.tool_calls ?? []).map((one: any, index: number): Call => {

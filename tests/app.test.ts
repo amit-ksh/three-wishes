@@ -369,15 +369,16 @@ test("sandbar is spoken to as E2B's API is, with the machine named in a header",
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   open.push(() => (server.closeAllConnections(), server.close()));
-  const machines = sandbar({ url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1/gateway/custom_api/c1`, template: "three-wishes" });
+  const machines = sandbar({ url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1/gateway/custom_api/c1`, key: "the key", template: "three-wishes" });
 
   assert.equal(await machines.create(), "one");
   const made = JSON.parse(seen[0].body);
   assert.deepEqual([made.templateID, made.autoPause, made.autoResume], ["three-wishes", true, { enabled: true }]);
   assert.ok(made.network.denyOut.includes("10.0.0.0/8"));
-  assert.equal(seen[0].headers["x-api-key"], undefined);
+  assert.equal(seen[0].headers["x-api-key"], "the key");
   assert.equal((await machines.request("one", "GET", "/api/data")).body.toString(), '{"here":"/v1/gateway/custom_api/c1/api/data"}');
   assert.equal(seen[1].headers["e2b-sandbox-port"], "8000");
+  assert.equal(seen[1].headers["x-api-key"], undefined, "a machine is not told the key");
   await assert.rejects(machines.request("gone", "GET", "/"), { constructor: MachineGone });
   // A fork that started beside one that did not is not left behind.
   await assert.rejects(machines.fork("one", 2), /1 of 2/);

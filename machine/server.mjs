@@ -14,8 +14,8 @@ const WORK = process.env.WORK ?? "/work";
 const STATE = process.env.STATE_FILE ?? "/app/state.json";
 const PORT = Number(process.env.PORT ?? 8000);
 const AGENT = "/-agent-/";
-const HEAD = 6_000;
-const TAIL = 18_000;
+const HEAD = 3_000;
+const TAIL = 7_000;
 const MOST_FILE = 20_000_000;
 
 mkdirSync(WORK, { recursive: true });
