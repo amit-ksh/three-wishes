@@ -30,16 +30,17 @@ interface Route {
 
 const TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
-  ".svg": "image/svg+xml", ".woff2": "font/woff2", ".txt": "text/plain; charset=utf-8",
+  ".svg": "image/svg+xml", ".jpg": "image/jpeg", ".woff2": "font/woff2", ".txt": "text/plain; charset=utf-8",
 };
 
-const CSP = "default-src 'self'; img-src 'self' data: blob:; frame-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+// The video on the first page is YouTube's, and comes when somebody presses play.
+const CSP = "default-src 'self'; img-src 'self' data: blob:; frame-src 'self' https://www.youtube-nocookie.com; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 
 export function createServer(publicDir: string, publicUrl: string, local: boolean) {
   const routes: Route[] = [];
 
   async function file(pathname: string, res: http.ServerResponse): Promise<boolean> {
-    const name = pathname === "/" ? "index.html" : pathname.slice(1);
+    const name = pathname === "/" ? "index.html" : pathname === "/app" ? "app.html" : pathname.slice(1);
     // No part may start with a dot, which rules out "..".
     const type = TYPES[path.extname(name)];
     if (!type || !/^([\w-][\w.-]*\/)*[\w-][\w.-]*$/.test(name)) return false;
@@ -92,6 +93,8 @@ export function createServer(publicDir: string, publicUrl: string, local: boolea
       if (!res.headersSent) res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" }).end(JSON.stringify(answer ?? { ok: true }));
       return;
     }
+    // Box and WorkOS send people back to the first page. What they bring along is for the workspace.
+    if (req.method === "GET" && url.pathname === "/" && url.searchParams.has("state")) return void res.writeHead(302, { location: `/app${url.search}`, "cache-control": "no-store" }).end();
     if (req.method === "GET" && (await file(url.pathname, res))) return;
     throw new HttpError(404, "Not found");
   }

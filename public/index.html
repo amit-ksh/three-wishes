@@ -3,48 +3,80 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Three Wishes</title>
-<meta name="description" content="An agent with a computer of its own, for any task. Try a task three ways, and keep the best.">
+<title>Three Wishes: an AI agent that tries it three ways</title>
+<meta name="description" content="An AI agent with a Linux computer of its own does your task. Let three of them try it in three ways, and keep the best.">
+<meta property="og:title" content="Three Wishes">
+<meta property="og:description" content="One wish, granted three ways. An AI agent with a computer of its own.">
+<meta property="og:image" content="https://raw.githubusercontent.com/amit-ksh/three-wishes/main/docs/video.jpg">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="preload" href="/fonts/display.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/app.css">
-<script src="/app.js" type="module"></script>
+<link rel="stylesheet" href="/site.css">
+<script src="/site.js" type="module"></script>
 </head>
-<body>
-<nav class="rail" id="rail">
-  <a class="brand" href="#/">Three Wishes</a>
-  <a class="button new" href="#/">New task</a>
-  <ul id="tasks" aria-label="Your tasks"></ul>
-  <button class="quiet" id="ai-button" type="button">Connect your AI</button>
-</nav>
-<div class="page">
-  <p class="banner" id="stand-in" hidden>Development mode: Docker containers on this computer stand in for virtax machines.</p>
-  <main id="main"><p class="loading">Loading…</p></main>
-</div>
+<body class="site">
+<header class="night">
+  <nav class="top" aria-label="Main">
+    <a class="brand" href="/">Three Wishes</a>
+    <a class="plain" href="#video">Demo video</a>
+    <a class="plain" href="https://github.com/amit-ksh/three-wishes">Code</a>
+    <a class="button" href="/app">Open the workspace</a>
+  </nav>
+  <div class="hero">
+    <h1>One wish, granted three ways</h1>
+    <p>An AI agent with a Linux computer of its own does your task. Or three of them do, each in another way, and you keep the best.</p>
+    <form id="wish" class="composer">
+      <textarea id="wish-text" rows="2" maxlength="20000" aria-label="What should be done?">Build a small app to split a restaurant bill with friends, in rupees, with a tip</textarea>
+      <div class="row"><span class="soft">Starting a task needs an access code</span><button class="main push">Take it to the workspace</button></div>
+    </form>
+  </div>
+  <div class="answers">
+    <figure class="arch"><figcaption><h2>Per-item claiming</h2><p>Friends tick what they shared</p></figcaption><img src="/pictures/door-1.jpg" width="488" height="606" alt="An app with a list of dishes, a tip and a tax field"></figure>
+    <figure class="arch"><figcaption><h2>Simple equal split</h2><p>One total, one slider</p></figcaption><img src="/pictures/door-2.jpg" width="488" height="606" alt="An app that divides ₹2,450 between four people with a tip slider"></figure>
+    <figure class="arch"><figcaption><h2>Fastest first</h2><p>Type, tap names, done</p></figcaption><img src="/pictures/door-3.jpg" width="488" height="606" alt="An app with a bill total, tip buttons and a field to add friends"></figure>
+  </div>
+</header>
 
-<dialog id="ai-dialog" aria-labelledby="ai-title">
-  <form id="code-form" class="stack" hidden>
-    <h2>Enter the access code</h2>
-    <p class="soft">Every task gets a Linux machine, so this workspace is open to people with the code only.</p>
-    <label>Access code <input id="code" autocomplete="off"></label>
-    <p class="error" id="code-error" role="alert"></p>
-    <div class="row"><button class="main">Continue</button><button type="button" class="quiet closes">Cancel</button></div>
-  </form>
-  <form id="ai-form" class="stack">
-    <h2 id="ai-title">Connect your AI</h2>
-    <p class="soft">Your key is encrypted and kept in a cookie in this browser. It reaches our server with your requests and is not stored there. Your provider bills you for what the agent uses.</p>
-    <label>Provider <select id="ai-provider"></select></label>
-    <label id="ai-url-label" hidden>Address <input id="ai-url" type="url" placeholder="https://example.com/v1" autocomplete="off"></label>
-    <label>API key <input id="ai-key" type="password" autocomplete="off" spellcheck="false"></label>
-    <p id="ai-keys" class="soft"></p>
-    <label id="ai-model-label" hidden>Model <select id="ai-model"></select></label>
-    <p class="error" id="ai-error" role="alert"></p>
-    <div class="row">
-      <button class="main" id="ai-submit">Check key</button>
-      <button type="button" class="quiet closes">Cancel</button>
-      <button type="button" class="quiet push" id="ai-forget" hidden>Forget my key</button>
-    </div>
-  </form>
-</dialog>
+<main>
+  <section class="under">
+    <p>What three agents really made of that one wish, side by side, in under four minutes.</p>
+  </section>
+
+  <section class="film" id="video">
+    <h2>Watch it work</h2>
+    <button type="button" class="play" id="play" aria-label="Play the demo video"><img src="/pictures/video.jpg" width="1280" height="720" alt=""><span aria-hidden="true"></span></button>
+    <p class="soft">The video comes from YouTube once you press play. <a href="https://youtu.be/Wlcjf41HYEM">Watch it there</a></p>
+  </section>
+
+  <section class="can">
+    <h2>What to wish for</h2>
+    <dl>
+      <div><dt>An app, a report, a tested website</dt><dd>The agent runs commands, writes code and opens pages in a real browser. The result is live beside the conversation, with a link to share.</dd></div>
+      <div><dt>Something with your own files</dt><dd>Pick files from your Box. The agent gets copies of those alone, and saves what it made into a folder of its own there.</dd></div>
+      <div><dt>Something you would rather say</dt><dd>Speak your task, or add a recording of a meeting and ask for notes. Deepgram writes down who said what.</dd></div>
+      <div><dt>“Like the one from last week”</dt><dd>Earlier tasks are found by their meaning, with Pinecone, and the agent can go on from their files.</dd></div>
+      <div><dt>To have it as it was before</dt><dd>Go back to before any recent message. The whole computer goes back too, not only the text.</dd></div>
+    </dl>
+  </section>
+
+  <section class="how">
+    <h2>How a wish becomes three</h2>
+    <p>The page and the agent run on a <a href="https://fly.io/sprites">Fly Sprite</a>. Each task gets a small virtual machine on <a href="https://virtax.dev">virtax</a>. “Try 3 ways” copies that machine while it runs, memory and all, so three agents go on from the same moment.</p>
+    <ul class="numbers">
+      <li><strong>1.1 s</strong> to turn one running machine into three</li>
+      <li><strong>0.7 s</strong> to wake one that sleeps</li>
+    </ul>
+    <p class="soft">Measured on one AWS server, with the way over the internet.</p>
+  </section>
+
+  <section class="own">
+    <h2>Have one of your own</h2>
+    <p>It is open source. One command puts all of it on a fresh server.</p>
+    <pre id="command">curl -fsSL https://raw.githubusercontent.com/amit-ksh/three-wishes/main/install.sh | bash</pre>
+    <div class="row"><button type="button" id="copy">Copy the command</button><a class="button" href="https://github.com/amit-ksh/three-wishes/blob/main/SELF-HOSTING.md">What the server needs</a></div>
+  </section>
+</main>
+<footer class="end"><span class="brand">Three Wishes</span><a href="/app">Open the workspace</a><a href="https://github.com/amit-ksh/three-wishes">Code on GitHub</a></footer>
 </body>
 </html>

@@ -1,12 +1,14 @@
 // Tasks. Each goes on in one machine. It can be tried three ways: the running machine is forked, an agent goes on in
 // each fork, and one is kept. Before every message the machine is forked too, and that fork sleeps: a point to go back to.
 import { randomBytes, randomUUID } from "node:crypto";
-import { AT, machineSays, plan, work } from "./agent.ts";
+import { AT, machineSays, plan, work, type Powers } from "./agent.ts";
 import { AiProblem, type Ai } from "./ai.ts";
+import type { BoxFile } from "./box.ts";
 import type { Config } from "./config.ts";
 import type { Db, Entry, Lane, Task } from "./db.ts";
 import { HttpError } from "./http.ts";
 import { MachineGone, type Machines } from "./machines.ts";
+import type { Memory } from "./memory.ts";
 
 const DAY = 86_400_000;
 /** Points to go back to */
@@ -14,6 +16,9 @@ const MOST_SAVED = 4;
 /** Days after which a task that nobody touched goes */
 const KEPT_DAYS = 30;
 const LONGEST_TURN = 30 * 60_000;
+/** What one task takes over from another */
+const MOST_BROUGHT = 40;
+const MOST_BROUGHT_BYTES = 40_000_000;
 
 export interface FileIn {
   name: string;
@@ -23,9 +28,14 @@ export interface Message {
   text: string;
   files: FileIn[];
   three: boolean;
+  /** Copies of what the person picked in their Box */
+  picked?: () => Promise<BoxFile[]>;
+  /** Saves to their Box, below a folder with the name of the task */
+  save?: (task: string, name: string, content: Buffer) => Promise<string>;
+  hear?: Powers["hear"];
 }
 
-export function createTasks(db: Db, machines: Machines, limits: Pick<Config, "perVisitor" | "perDay" | "atOnce">, awake: () => void = () => {}) {
+export function createTasks(db: Db, machines: Machines, limits: Pick<Config, "perVisitor" | "perDay" | "atOnce">, awake: () => void = () => {}, memory?: Memory) {
   /** What is being done, by task: one thing at a time each */
   const busy = new Map<string, AbortController>();
   const jobs = new Set<Promise<void>>();
@@ -36,7 +46,7 @@ export function createTasks(db: Db, machines: Machines, limits: Pick<Config, "pe
   const changed = (task: string) => void revisions.set(task, (revisions.get(task) ?? Date.now()) + 1);
 
   const told = (error: unknown) => {
-    if (error instanceof AiProblem) return error.message;
+    if (error instanceof AiProblem || error instanceof HttpError) return error.message;
     console.error(error);
     if (error instanceof MachineGone) return "The machine of this task is gone";
     return "Something went wrong on our side. Try again in a minute";
@@ -51,7 +61,7 @@ export function createTasks(db: Db, machines: Machines, limits: Pick<Config, "pe
   }
 
   /** One turn of the agent in one lane, to its end */
-  async function turn(one: Lane, ai: Ai, all: AbortSignal, extra?: string) {
+  async function turn(one: Lane, ai: Ai, all: AbortSignal, powers: Powers, extra?: string) {
     const own = new AbortController();
     turns.set(one.id, own);
     const signal = AbortSignal.any([all, own.signal, AbortSignal.timeout(LONGEST_TURN)]);
@@ -62,7 +72,7 @@ export function createTasks(db: Db, machines: Machines, limits: Pick<Config, "pe
     // The page it shows may change with every step, and it is asked for again when this does.
     const shown = (title: string) => db.setLane({ shown: title }, one.id);
     try {
-      await work({ machines, machine: one.machine, ai, extra, log: one.log, signal, told: save, shown });
+      await work({ machines, machine: one.machine, ai, powers, extra, log: one.log, signal, told: save, shown });
       db.setLane({ state: "ready" }, one.id);
     } catch (error) {
       const text = own.signal.aborted || all.aborted ? "Stopped" : signal.aborted ? "Stopped: this took longer than half an hour" : told(error);
@@ -74,14 +84,58 @@ export function createTasks(db: Db, machines: Machines, limits: Pick<Config, "pe
     }
   }
 
-  async function bring(machine: string, files: FileIn[]): Promise<string[]> {
+  const safe = (name: string) => name.replace(/[^\p{L}\p{N}._ -]/gu, "_").replace(/^\.+/, "").slice(-120) || "file";
+  async function bring(machine: string, files: BoxFile[]): Promise<string[]> {
     const names: string[] = [];
-    for (const { name, content } of files) {
-      const safe = name.replace(/[^\p{L}\p{N}._ -]/gu, "_").replace(/^\.+/, "").slice(-120) || "file";
-      await machineSays(machines, machine, "PUT", `file?path=${encodeURIComponent(safe)}`, content);
-      names.push(safe);
+    for (const { path, content } of files) {
+      const name = path.map(safe).join("/");
+      await machineSays(machines, machine, "PUT", `file?path=${encodeURIComponent(name)}`, content);
+      names.push(name);
     }
     return names;
+  }
+
+  /** What the agent of a task can do beside its machine. Of three that work side by side none saves: the person keeps one first. */
+  function powersOf(task: Task, message: Message, machine: string): Powers {
+    const { save, hear } = message;
+    const day = (time: number) => new Date(time).toISOString().slice(0, 10);
+    const others = () => new Map(db.tasksOf(task.owner).filter((one) => one.id !== task.id).map((one) => [one.id, one]));
+    return {
+      hear,
+      save: save && !message.three ? (name, content) => save(`${task.title} ${task.id.slice(0, 4)}`, name, content) : undefined,
+      recall: memory && (async (about) => {
+        const all = others();
+        const found = (await memory.find(task.owner, about)).flatMap((id) => all.get(id) ?? []);
+        return found.slice(0, 5).map((one) => ({ task: one.id, title: one.title, when: day(one.touched), about: gist(one) }));
+      }),
+      bring: memory && (async (id) => {
+        const other = others().get(id);
+        const from = other?.current && db.lane(other.current);
+        if (!other || !from) throw new Error("There is no such task");
+        const list: { path: string; size: number }[] = await machineSays(machines, from.machine, "GET", "files");
+        const files: BoxFile[] = [];
+        let bytes = 0;
+        for (const { path, size } of list.slice(0, MOST_BROUGHT)) {
+          if ((bytes += size) > MOST_BROUGHT_BYTES) break;
+          const answer = await machines.request(from.machine, "GET", `${AT}file?path=${encodeURIComponent(path)}`);
+          if (answer.status === 200) files.push({ path: ["earlier", ...path.split("/")], content: answer.body });
+        }
+        return bring(machine, files);
+      }),
+    };
+  }
+
+  /** What a task was about: what the person said, and what the agent said last */
+  function gist(task: Task): string {
+    const log = db.lane(task.current ?? "")?.log ?? [];
+    const asked = log.flatMap((entry) => (entry.kind === "user" ? [entry.text.slice(0, 500)] : []));
+    const last = log.findLast((entry) => entry.kind === "say");
+    return `Asked: ${[...new Set([asked[0] ?? task.title, ...asked.slice(-2)])].join("\n")}\nCame out: ${last?.kind === "say" ? last.text.slice(0, 900) : "nothing yet"}`;
+  }
+  /** Not waited for, and nothing fails with it */
+  function remember(id: string) {
+    const task = db.task(id);
+    if (memory && task?.current) void memory.save(task.owner, id, `${task.title}\n${gist(task)}`).catch((error) => console.error(error));
   }
 
   /** The current lane as it is now, asleep, to come back to */
@@ -106,16 +160,20 @@ export function createTasks(db: Db, machines: Machines, limits: Pick<Config, "pe
       current = lane(task, await machines.create(), {});
       db.setTask(task, { current: current.id });
     }
-    const names = message.files.map((one) => one.name).join(", ");
+    // Asked for before anything is done, so that a file that is gone stops nothing halfway.
+    const picked = (await message.picked?.()) ?? [];
+    signal.throwIfAborted();
+    const files = [...message.files.map(({ name, content }) => ({ path: [name], content })), ...picked];
+    const names = files.map((one) => one.path.map(safe).join("/")).join(", ");
     const said: Entry = { kind: "user", text: message.text + (names ? `\n\n(Files put into /work: ${names})` : ""), at: Date.now() };
     if (!fresh && !message.three) await save(current);
-    await bring(current.machine, message.files);
+    await bring(current.machine, files);
     signal.throwIfAborted();
 
     if (!message.three) {
       current.log.push(said);
       db.setLane({ log: current.log, state: "working" }, current.id);
-      return turn(current, ai, signal);
+      return turn(current, ai, signal, powersOf(db.task(task)!, message, current.machine));
     }
 
     const ways = await plan(ai, current.log, message.text, signal);
@@ -137,7 +195,7 @@ export function createTasks(db: Db, machines: Machines, limits: Pick<Config, "pe
     changed(task);
     await Promise.all(
       lanes.map((one, index) =>
-        turn(one, ai, signal, `Three agents work on this task side by side, each in a copy of the same machine, and the person keeps one result. You are number ${index + 1}, and your way is "${one.name}": ${one.idea}\nFulfil the whole task in this way. End with "show", so that the three can be compared.`),
+        turn(one, ai, signal, powersOf(db.task(task)!, message, one.machine), `Three agents work on this task side by side, each in a copy of the same machine, and the person keeps one result. You are number ${index + 1}, and your way is "${one.name}": ${one.idea}\nFulfil the whole task in this way. End with "show", so that the three can be compared.`),
       ),
     );
   }
@@ -159,6 +217,7 @@ export function createTasks(db: Db, machines: Machines, limits: Pick<Config, "pe
         busy.delete(task);
         jobs.delete(running);
         if (db.task(task)?.status === "working") db.setTask(task, { status: "idle" });
+        if (db.task(task)?.status === "idle") remember(task);
         changed(task);
       });
     jobs.add(running);
@@ -215,6 +274,7 @@ export function createTasks(db: Db, machines: Machines, limits: Pick<Config, "pe
       for (const other of others) turns.get(other.id)?.abort();
       for (const other of others) db.removeLane(other.id);
       changed(task.id);
+      remember(task.id);
       await Promise.all(others.map((other) => letGo(other.machine)));
       await prune(task.id);
     },
@@ -238,6 +298,7 @@ export function createTasks(db: Db, machines: Machines, limits: Pick<Config, "pe
       const lanes = db.lanesOf(task.id);
       db.removeTask(task.id);
       revisions.delete(task.id);
+      if (memory) void memory.forget(task.id).catch((error) => console.error(error));
       await Promise.all(lanes.map((one) => letGo(one.machine)));
     },
 
@@ -260,6 +321,19 @@ export function createTasks(db: Db, machines: Machines, limits: Pick<Config, "pe
           log: log.map((entry) => (entry.kind === "tool" ? { ...entry, output: cut(entry.output), input: Object.fromEntries(Object.entries(entry.input).map(([key, value]) => [key, cut(value)])) } : entry)),
         })),
       };
+    },
+
+    /** What a visitor made before they signed in becomes the person's */
+    move(from: string, to: string) {
+      const moved = db.tasksOf(from);
+      db.move(from, to);
+      for (const { id } of moved) remember(id);
+    },
+
+    /** Tasks that were about this, the likest first */
+    async find(owner: string, about: string) {
+      const all = new Map(db.tasksOf(owner).map((one) => [one.id, one]));
+      return (await memory!.find(owner, about)).flatMap((id) => all.get(id) ?? []).map(({ id, title }) => ({ id, title }));
     },
 
     files: (one: Lane) => machineSays(machines, one.machine, "GET", "files"),

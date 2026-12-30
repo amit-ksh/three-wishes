@@ -14,7 +14,7 @@ async function walk(name: string, ask: string, then: (page: Page, say: (text: st
   const shot = (step: string) => page.screenshot({ path: `${pictures}/${name}-${step}.png`, fullPage: true });
   page.on("pageerror", (error) => say(`ERROR in the page: ${error.message}`));
   try {
-    await page.goto(at);
+    await page.goto(`${at}/app`);
     await page.getByLabel("What should be done?").fill(ask);
     if (three) await page.getByLabel("Try 3 ways").check();
     await shot("0");

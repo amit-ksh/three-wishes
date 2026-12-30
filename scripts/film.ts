@@ -97,7 +97,7 @@ async function record(at: string, out: string) {
 
   try {
     // Behind the scenes: the code is not for the film.
-    await page.goto(at);
+    await page.goto(`${at}/app`);
     if (process.env.CODE) {
       await page.evaluate(async (code) => { await fetch("/api/code", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code }) }); }, process.env.CODE);
       await page.reload();

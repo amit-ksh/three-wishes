@@ -1,0 +1,54 @@
+/* The first page: a night with three lit doors in it */
+html:has(.site) { scroll-behavior: smooth; }
+.site { display: block; }
+.site h2 { font-size: clamp(1.7rem, 3.4vw, 2.5rem); letter-spacing: -.01em; }
+.night { background: var(--ink); color: var(--paper); overflow: hidden; }
+.night :focus-visible { outline-color: var(--marigold); }
+.top { display: flex; align-items: center; gap: .6rem 1.4rem; flex-wrap: wrap; max-width: 1180px; margin: 0 auto; padding: 1.1rem 1.4rem; }
+.top .brand { margin-right: auto; padding: 0; }
+.top .plain { text-underline-offset: .25em; text-decoration-thickness: 1px; }
+.top .button { background: var(--marigold); color: var(--ink); border-color: var(--marigold); } .top .button:hover { background: var(--paper); border-color: var(--paper); }
+
+.hero { max-width: 780px; margin: 0 auto; padding: clamp(1.6rem, 5vw, 3.6rem) 1.4rem 0; display: grid; gap: 1.2rem; text-align: center; justify-items: center; }
+.hero h1 { font-size: clamp(2.5rem, 6.4vw, 4.6rem); }
+.hero > p { font-size: 1.18rem; max-width: 50ch; text-wrap: pretty; }
+.hero .composer { width: 100%; color: var(--ink); text-align: left; border-color: var(--marigold); margin-top: .5rem; }
+.hero .composer textarea { font-size: 1.1rem; min-height: 4.2rem; }
+.hero .composer .soft { padding-left: .4rem; }
+
+.answers { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(.8rem, 2.4vw, 2rem); max-width: 1080px; margin: clamp(2rem, 5vw, 3.5rem) auto 0; padding: 0 1.4rem; }
+.arch { display: grid; grid-template-rows: 1fr auto; margin: 0; background: var(--marigold); color: var(--ink); border-radius: var(--arch); overflow: hidden; box-shadow: 0 0 90px rgb(244 181 44 / .28); }
+.arch figcaption { align-self: end; text-align: center; padding: clamp(3rem, 6.5vw, 5.4rem) 12% 1rem; }
+.arch h2 { font-size: clamp(1.1rem, 2.1vw, 1.55rem); letter-spacing: 0; }
+.arch img { display: block; width: 100%; height: auto; aspect-ratio: 488 / 470; object-fit: cover; object-position: top; }
+@media (prefers-reduced-motion: no-preference) {
+  .arch { animation: open .9s cubic-bezier(.2, .8, .2, 1) backwards; } .arch:nth-child(2) { animation-delay: .14s; } .arch:nth-child(3) { animation-delay: .28s; }
+  @keyframes open { from { transform: translateY(40%); } }
+}
+
+.site main > section { max-width: 1080px; margin: 0 auto; padding: clamp(2.6rem, 7vw, 5rem) 1.4rem 0; }
+.site main > .under { padding-top: 1.4rem; text-align: center; }
+.film { display: grid; gap: 1rem; }
+.play { display: block; position: relative; width: 100%; padding: 0; min-height: 0; border-radius: 18px; overflow: hidden; border: 2px solid var(--ink); aspect-ratio: 16 / 9; background: var(--ink); }
+.play img, .play iframe { width: 100%; height: 100%; display: block; border: 0; object-fit: cover; }
+.play span { position: absolute; inset: 0; margin: auto; width: clamp(74px, 12vw, 128px); height: clamp(74px, 12vw, 128px); border-radius: 50%; background: var(--ink); border: 5px solid var(--paper); }
+.play span::after { content: ""; position: absolute; inset: 0; margin: auto; translate: 8% 0; width: 34%; height: 40%; background: var(--marigold); clip-path: polygon(0 0, 100% 50%, 0 100%); }
+button.play:hover span { background: #35307a; }
+
+.can { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 1.4rem 3rem; }
+.can dl { margin: 0; } .can dl div { padding: 1.1rem 0; border-top: 1px solid var(--line); } .can dl div:first-child { border: 0; padding-top: .3rem; }
+.can dt { font-family: Display, Georgia, serif; font-size: 1.3rem; line-height: 1.25; } .can dd { margin: .3rem 0 0; max-width: 60ch; }
+.how { display: grid; gap: 1.2rem; } .how > p { max-width: 66ch; }
+.numbers { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 1rem 4rem; } .numbers li { max-width: 15ch; line-height: 1.35; }
+.numbers strong { display: block; white-space: nowrap; font: 400 clamp(3rem, 8vw, 5rem)/1 Display, Georgia, serif; }
+.own { display: grid; gap: 1.1rem; padding-bottom: clamp(3rem, 7vw, 5rem) !important; }
+.own pre { margin: 0; background: var(--ink); color: var(--paper); padding: 1rem 1.2rem; border-radius: 12px; font: .92rem/1.5 var(--mono); overflow-x: auto; }
+.end { background: var(--marigold); display: flex; flex-wrap: wrap; gap: .6rem 1.6rem; align-items: center; padding: 1.6rem max(1.4rem, calc((100vw - 1080px) / 2 + 1.4rem)); } .end .brand { margin-right: auto; padding: 0; }
+
+@media (max-width: 1000px) { .site { display: block; } }
+@media (max-width: 680px) {
+  .can { grid-template-columns: minmax(0, 1fr); }
+  /* The doors keep standing side by side: that is the point of them */
+  .answers { gap: .5rem; padding: 0 .7rem; } .arch figcaption { padding: 2.6rem 8% .6rem; } .arch h2 { font-size: .95rem; } .arch figcaption p { display: none; }
+  .hero .composer .main { width: 100%; }
+}

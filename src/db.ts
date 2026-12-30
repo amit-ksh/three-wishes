@@ -53,6 +53,7 @@ export function openDb(dir: string) {
     CREATE INDEX IF NOT EXISTS lane_task ON lane (task, created);
     CREATE TABLE IF NOT EXISTS spent (who TEXT NOT NULL, at INTEGER NOT NULL) STRICT;
     CREATE INDEX IF NOT EXISTS spent_at ON spent (at);
+    CREATE TABLE IF NOT EXISTS box (owner TEXT PRIMARY KEY, tokens TEXT NOT NULL, name TEXT NOT NULL DEFAULT '') STRICT;
   `);
   const set = (table: "task" | "lane", id: string, values: Record<string, string | number | null>) => {
     const keys = Object.keys(values);
@@ -68,6 +69,15 @@ export function openDb(dir: string) {
     addTask: (task: Pick<Task, "id" | "owner" | "title">) =>
       void db.prepare("INSERT INTO task (id, owner, title, status, created, touched) VALUES (?, ?, ?, 'working', ?, ?)").run(task.id, task.owner, task.title, Date.now(), Date.now()),
     setTask: (id: string, values: Partial<Omit<Task, "id">>) => set("task", id, values),
+    /** When a visitor signs in, what they made before comes along */
+    move: (from: string, to: string) => {
+      db.prepare("UPDATE task SET owner = ? WHERE owner = ?").run(to, from);
+      db.prepare("UPDATE OR IGNORE box SET owner = ? WHERE owner = ?").run(to, from);
+    },
+    box: (owner: string) => db.prepare("SELECT tokens, name FROM box WHERE owner = ?").get(owner) as { tokens: string; name: string } | undefined,
+    setBox: (owner: string, { tokens, name }: { tokens?: string; name?: string }) =>
+      void db.prepare("INSERT INTO box (owner, tokens, name) VALUES (?1, coalesce(?2, ''), coalesce(?3, '')) ON CONFLICT (owner) DO UPDATE SET tokens = coalesce(?2, tokens), name = coalesce(?3, name)").run(owner, tokens ?? null, name ?? null),
+    removeBox: (owner: string) => void db.prepare("DELETE FROM box WHERE owner = ?").run(owner),
     removeTask: (id: string) => void db.prepare("DELETE FROM task WHERE id = ?").run(id),
     lane: (id: string) => {
       const row = db.prepare("SELECT * FROM lane WHERE id = ?").get(id);

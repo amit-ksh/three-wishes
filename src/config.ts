@@ -15,8 +15,18 @@ export interface Config {
   /** The AI the host pays for. Everybody else brings a key. */
   hostAi?: { provider: string; key?: string; baseUrl?: string; model: string; trusted?: boolean };
   accessCode?: string;
+  /** Sign-in by WorkOS, asked for after the code, so that tasks follow a person to other devices */
+  workos?: { id: string; key?: string; url: string; trusted: boolean };
+  /** An app in Box, by which visitors connect their own */
+  box?: { id: string; secret: string };
+  /** Speech to text */
+  deepgram?: { url: string; key?: string };
+  /** Where tasks are found again by what they were about */
+  pinecone?: { key?: string; url: string; index: string; gateway: boolean };
   perVisitor: number;
   perDay: number;
+  /** MB of speech and recordings a day, for all together */
+  voicePerDay: number;
   atOnce: number;
   keepAwake: boolean;
 }
@@ -47,8 +57,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     image: env.MACHINE_IMAGE || "three-wishes-machine",
     hostAi,
     accessCode: env.ACCESS_CODE || undefined,
+    workos: env.WORKOS_CLIENT_ID ? { id: env.WORKOS_CLIENT_ID, key: env.WORKOS_API_KEY || undefined, url: trimmed(env.WORKOS_URL) ?? "https://api.workos.com", trusted: Boolean(env.WORKOS_API_KEY || env.WORKOS_URL) } : undefined,
+    box: env.BOX_CLIENT_ID && env.BOX_CLIENT_SECRET ? { id: env.BOX_CLIENT_ID, secret: env.BOX_CLIENT_SECRET } : undefined,
+    deepgram: env.DEEPGRAM_API_KEY || env.DEEPGRAM_URL ? { url: trimmed(env.DEEPGRAM_URL) ?? "https://api.deepgram.com", key: env.DEEPGRAM_API_KEY || undefined } : undefined,
+    pinecone: env.PINECONE_API_KEY || env.PINECONE_URL ? { key: env.PINECONE_API_KEY || undefined, url: trimmed(env.PINECONE_URL) ?? "https://api.pinecone.io", index: env.PINECONE_INDEX || "three-wishes", gateway: Boolean(env.PINECONE_URL) } : undefined,
     perVisitor: number(env.TURNS_PER_VISITOR, 12),
     perDay: number(env.TURNS_PER_DAY, 30),
+    voicePerDay: number(env.VOICE_MB_PER_DAY, 100),
     atOnce: number(env.TASKS_AT_ONCE, 4),
     keepAwake: env.KEEP_AWAKE === "yes",
   };

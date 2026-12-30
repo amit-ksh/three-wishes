@@ -27,12 +27,17 @@ on_sprite "cd $APP && (command -v pnpm >/dev/null || npm install -g pnpm) && pnp
 
 # The secret and the access code are made there once, and kept.
 on_sprite "cd $APP && [ -f .env ] || (umask 077 && printf 'HOST=0.0.0.0\nPORT=8080\nPUBLIC_URL=%s\nDATA_DIR=$APP/data\nKEEP_AWAKE=yes\nAPP_SECRET=%s\nACCESS_CODE=%s\n' '$url' \$(openssl rand -hex 32) \$(openssl rand -hex 5) > .env)"
-for name in SANDBAR_URL HOST_AI_PROVIDER HOST_AI_URL HOST_AI_MODEL TURNS_PER_DAY TURNS_PER_VISITOR; do
+for name in SANDBAR_URL HOST_AI_PROVIDER HOST_AI_URL HOST_AI_MODEL TURNS_PER_DAY TURNS_PER_VISITOR DEEPGRAM_URL VOICE_MB_PER_DAY PINECONE_URL PINECONE_INDEX WORKOS_CLIENT_ID WORKOS_URL; do
   value=${!name:-}
   [ -n "$value" ] || continue
   [[ $value =~ ^[A-Za-z0-9_.:/-]+$ ]] || { echo "$name has letters it should not have" >&2; exit 1; }
   on_sprite "cd $APP && sed -i '/^$name=/d' .env && echo '$name=$value' >> .env"
 done
+# Visitors connect a Box of their own, which no connector does, so the app's own id and secret go along: from the .env
+# here, on stdin, so that no value stands in a command line.
+if box=$(tr -d '\r' 2>/dev/null <.env | grep -E '^BOX_CLIENT_(ID|SECRET)=.'); then
+  "$FLY" sprites exec -o "$ORG" -s "$SPRITE" --stdin -- bash -c "cd $APP && sed -i '/^BOX_CLIENT_/d' .env && cat >> .env" <<<"$box"
+fi
 on_sprite "grep -q '^SANDBAR_URL=.' $APP/.env" || { echo "Set SANDBAR_URL to the connector's gateway address (fly sprites connectors list -s $SPRITE)" >&2; exit 1; }
 
 on_sprite "(sprite-env services list | grep -qw web && sprite-env services restart web) || sprite-env services create web --cmd node --args --env-file=$APP/.env,--experimental-strip-types,$APP/src/server.ts --http-port 8080"

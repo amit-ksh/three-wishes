@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Three Wishes</title>
+<meta name="description" content="An agent with a computer of its own, for any task. Try a task three ways, and keep the best.">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="preload" href="/fonts/display.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/app.css">
+<script src="/app.js" type="module"></script>
+</head>
+<body>
+<nav class="rail" id="rail">
+  <a class="brand" href="/">Three Wishes</a>
+  <a class="button new" href="#/">New task</a>
+  <div class="list">
+    <form id="find" role="search" hidden><input id="find-text" type="search" placeholder="Find a task" aria-label="Find a task by what it was about" maxlength="500"><p class="soft" id="find-says" role="status"></p></form>
+    <ul id="tasks" aria-label="Your tasks"></ul>
+  </div>
+  <div class="settings">
+    <button class="quiet" id="ai-button" type="button">Connect your AI</button>
+    <button class="quiet" id="box-button" type="button" hidden>Connect Box</button>
+    <p class="who" id="who" hidden><span id="who-name"></span> <button class="link" id="sign-out" type="button">Sign out</button></p>
+  </div>
+</nav>
+<div class="page">
+  <p class="banner" id="stand-in" hidden>Development mode: Docker containers on this computer stand in for virtax machines.</p>
+  <p class="banner" id="notice" role="alert" hidden></p>
+  <main id="main"><p class="loading">Loading…</p></main>
+</div>
+
+<dialog id="ai-dialog" aria-labelledby="ai-title">
+  <form id="code-form" class="stack" hidden>
+    <h2>Enter the access code</h2>
+    <p class="soft">Every task gets a Linux machine, so this workspace is open to people with the code only.</p>
+    <label>Access code <input id="code" autocomplete="off"></label>
+    <p class="error" id="code-error" role="alert"></p>
+    <div class="row"><button class="main">Continue</button><button type="button" class="quiet closes">Cancel</button></div>
+  </form>
+  <form id="sign-form" class="stack" hidden>
+    <h2>Sign in</h2>
+    <p class="soft">Your tasks are kept with your name then, and are there on your other devices too.</p>
+    <p class="error" id="sign-error" role="alert"></p>
+    <div class="row"><button class="main">Sign in or sign up</button><button type="button" class="quiet closes">Cancel</button></div>
+  </form>
+  <form id="ai-form" class="stack">
+    <h2 id="ai-title">Connect your AI</h2>
+    <p class="soft">Your key is encrypted and kept in a cookie in this browser. It reaches our server with your requests and is not stored there. Your provider bills you for what the agent uses.</p>
+    <label>Provider <select id="ai-provider"></select></label>
+    <label id="ai-url-label" hidden>Address <input id="ai-url" type="url" placeholder="https://example.com/v1" autocomplete="off"></label>
+    <label>API key <input id="ai-key" type="password" autocomplete="off" spellcheck="false"></label>
+    <p id="ai-keys" class="soft"></p>
+    <label id="ai-model-label" hidden>Model <select id="ai-model"></select></label>
+    <p class="error" id="ai-error" role="alert"></p>
+    <div class="row">
+      <button class="main" id="ai-submit">Check key</button>
+      <button type="button" class="quiet closes">Cancel</button>
+      <button type="button" class="quiet push" id="ai-forget" hidden>Forget my key</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="box-dialog" aria-labelledby="box-title">
+  <div id="box-connect" class="stack">
+    <h2 id="box-title">Work with files from your Box</h2>
+    <p>You pick files, and the agent gets copies of those alone. It cannot look at anything else in your Box. What you save goes into a folder of its own, named Three Wishes.</p>
+    <p class="soft">Box asks you to allow access to all files, because it has no smaller permission. This server keeps the sign-in encrypted, and no agent or machine gets it.</p>
+    <p class="error" id="box-connect-error" role="alert"></p>
+    <div class="row"><button type="button" class="main" id="box-go">Connect Box</button><button type="button" class="quiet closes-box">Cancel</button></div>
+  </div>
+  <div id="box-pick" class="stack" hidden>
+    <h2>Pick files from Box</h2>
+    <nav id="box-path" class="crumbs" aria-label="Folder"></nav>
+    <ul id="box-list" class="picker"></ul>
+    <p class="error" id="box-error" role="alert"></p>
+    <div class="row"><button type="button" class="main" id="box-add">Add</button><button type="button" class="quiet closes-box">Cancel</button><button type="button" class="link push" id="box-forget">Disconnect Box</button></div>
+  </div>
+</dialog>
+</body>
+</html>

@@ -35,6 +35,18 @@ How you work:
 - Do not attack, overload, or get around the protections of systems that belong to others, mine cryptocurrency, or send messages in the person's name.
 - Your last message is short and plain: what came out, first, then what the person should know. No list of steps: they saw them. Write in the person's language.`;
 
+/** What an agent can do beside its machine, as far as it is set up and the person allows it */
+export interface Powers {
+  /** Writes down what is said in a recording */
+  hear?: (audio: Buffer, name: string) => Promise<string>;
+  /** Saves a file to the person's Box, and answers with its address */
+  save?: (name: string, content: Buffer) => Promise<string>;
+  /** Tasks of this person, by what they were about */
+  recall?: (about: string) => Promise<{ task: string; title: string; when: string; about: string }[]>;
+  /** Copies the files of another task of this person into this machine */
+  bring?: (task: string) => Promise<string[]>;
+}
+
 const text = (description: string) => ({ type: "string", description });
 const tool = (name: string, description: string, properties: Record<string, unknown>, required = Object.keys(properties)): Tool => ({
   name,
@@ -59,7 +71,28 @@ export const TOOLS: Tool[] = [
   }, ["title"]),
 ];
 
+const MORE: { [name in keyof Powers]-?: { tool: Tool; told: string } } = {
+  hear: {
+    tool: tool("transcribe", "Writes down what is said in a recording in /work (audio, or video of up to 20 MB), with the speakers told apart. The text also goes into a file beside it.", { path: text("Such as meeting.m4a") }),
+    told: '"transcribe" turns a recording into text.',
+  },
+  save: {
+    tool: tool("save_to_box", "Saves a copy of a file in /work to the person's Box, in the folder that this workspace has there.", { path: text("A file in /work") }),
+    told: 'The person has connected their Box. Files they picked there are in /work as copies. "save_to_box" puts a file into this workspace\'s own folder in their Box: use it when they ask for the result in Box, and not otherwise. You reach nothing else there.',
+  },
+  recall: {
+    tool: tool("recall", "Finds earlier tasks of this person by their meaning, with what they asked for and what came out.", { about: text("What the task was about, in a sentence") }),
+    told: '"recall" finds earlier tasks of this person: use it when they speak of something from before that is not in this task.',
+  },
+  bring: {
+    tool: tool("bring_files", "Copies the files of an earlier task into /work, below the folder earlier/.", { task: text("The task's id, from recall") }),
+    told: '"bring_files" copies the files of such a task here.',
+  },
+};
+const has = (powers: Powers) => (Object.keys(MORE) as (keyof Powers)[]).filter((name) => powers[name]).map((name) => MORE[name]);
+
 export interface Turn {
+  powers?: Powers;
   machines: Machines;
   machine: string;
   ai: Ai;
@@ -84,13 +117,13 @@ const file = (path: unknown) => {
   return `file?path=${encodeURIComponent(name)}`;
 };
 
-export async function use({ machines, machine, signal, shown }: Pick<Turn, "machines" | "machine" | "signal" | "shown">, name: string, input: Record<string, unknown>): Promise<{ ok: boolean; output: string }> {
-  const read = async () => {
+export async function use({ machines, machine, signal, shown, powers = {} }: Pick<Turn, "machines" | "machine" | "signal" | "shown" | "powers">, name: string, input: Record<string, unknown>): Promise<{ ok: boolean; output: string }> {
+  const bytes = async () => {
     const answer = await machines.request(machine, "GET", AT + file(input.path));
-    const content = answer.body.toString("utf8");
-    if (answer.status !== 200) throw new Error(JSON.parse(content).error);
-    return content;
+    if (answer.status !== 200) throw new Error(JSON.parse(answer.body.toString("utf8")).error);
+    return answer.body;
   };
+  const read = async () => (await bytes()).toString("utf8");
   switch (name) {
     case "run": {
       const id = randomUUID();
@@ -128,9 +161,29 @@ export async function use({ machines, machine, signal, shown }: Pick<Turn, "mach
       await machineSays(machines, machine, "PUT", "show", JSON.stringify({ path: input.path, port: input.port, start: input.start }));
       shown(String(input.title).slice(0, 80));
       return { ok: true, output: "It is shown" };
-    default:
-      throw new Error(`There is no tool ${name}`);
+    case "transcribe": {
+      if (!powers.hear) break;
+      const said = await powers.hear(await bytes(), String(input.path));
+      if (!said) return { ok: false, output: "No speech was heard in it" };
+      const beside = `${String(input.path)}.txt`;
+      await machineSays(machines, machine, "PUT", file(beside), said);
+      return { ok: true, output: `Written to ${beside}:\n\n${said.length > 40_000 ? `${said.slice(0, 40_000)}\n… cut off here. The file has all of it` : said}` };
+    }
+    case "save_to_box":
+      if (!powers.save) break;
+      return { ok: true, output: `Saved. It is at ${await powers.save(String(input.path), await bytes())}` };
+    case "recall": {
+      if (!powers.recall) break;
+      const found = await powers.recall(String(input.about));
+      return { ok: true, output: found.length ? found.map((one) => `Task ${one.task}, of ${one.when}: ${one.title}\n${one.about}`).join("\n\n---\n\n") : "Nothing like it was found" };
+    }
+    case "bring_files": {
+      if (!powers.bring) break;
+      const names = await powers.bring(String(input.task));
+      return { ok: true, output: names.length ? `Copied:\n${names.join("\n")}` : "That task has no files" };
+    }
   }
+  throw new Error(`There is no tool ${name}`);
 }
 
 /** What an AI is told of the turns before. Long output of long ago is cut: the files are still there to look at. */
@@ -152,7 +205,9 @@ export function history(log: Entry[]): Said[] {
 
 export async function work(turn: Turn): Promise<void> {
   const { ai, log, signal, told } = turn;
-  const talk = ai.talk({ system: turn.extra ? `${SYSTEM}\n\n${turn.extra}` : SYSTEM, said: history(log), tools: TOOLS, signal });
+  const more = has(turn.powers ?? {});
+  const system = [SYSTEM, more.length && `Also:\n${more.map((one) => `- ${one.told}`).join("\n")}`, turn.extra].filter(Boolean).join("\n\n");
+  const talk = ai.talk({ system, said: history(log), tools: [...TOOLS, ...more.map((one) => one.tool)], signal });
   let results: { id: string; ok: boolean; output: string }[] = [];
   for (let step = 0; step < MOST_STEPS; step++) {
     signal.throwIfAborted();
