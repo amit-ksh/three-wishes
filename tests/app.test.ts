@@ -69,7 +69,7 @@ async function start(script: Script = good, changes: Partial<Config> = {}, parts
       };
     },
   };
-  const config = { ...loadConfig({}), dataDir: ":memory:", hostAi: { provider: "test", model: "test" }, ...changes };
+  const config = { ...loadConfig({}), dataDir: ":memory:", hostAi: { provider: "test", model: "test" }, perVisitor: 100, perDay: 100, ...changes };
   const app = createApp(config, { machines, connect: () => ai, ...parts });
   await new Promise<void>((resolve) => app.server.listen(0, "127.0.0.1", resolve));
   open.push(() => (app.server.closeAllConnections(), app.server.close()));
