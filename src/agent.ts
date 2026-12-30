@@ -7,8 +7,10 @@ import type { Machines } from "./machines.ts";
 export const AT = "/-agent-/";
 /** Steps in one turn. One that needs more says where it is, and the person says to go on. */
 const MOST_STEPS = 40;
-/** How many are left when the agent is told to come to an end */
-const LAST_STEPS = 10;
+/** How many are left when the agent is told to come to an end, and when it can do nothing else any more */
+const LAST_STEPS = 12;
+const ONLY_RESULT = 5;
+const FOR_RESULT = new Set(["write_file", "edit_file", "show"]);
 
 const SYSTEM = `You are an agent with a Linux machine of your own, working for one person. You take on any task that can be done at a computer: build and change software, research a question, test a website or program, work through files and data, write documents.
 
@@ -172,6 +174,7 @@ export async function work(turn: Turn): Promise<void> {
       told();
       try {
         if (!call.input) throw new Error("The input is not JSON");
+        if (MOST_STEPS - step <= ONLY_RESULT && !FOR_RESULT.has(call.name)) throw new Error("No steps are left for this. Write down the result from what you know now, show it, and end with your last message");
         Object.assign(entry, await use(turn, call.name, call.input));
       } catch (error) {
         if (signal.aborted) {
@@ -186,8 +189,8 @@ export async function work(turn: Turn): Promise<void> {
     }
     // For the agent alone, and not in the log
     const left = MOST_STEPS - step - 1;
-    if (left === LAST_STEPS || left === 3) {
-      results.at(-1)!.output += `\n\n[From the workspace: ${left} steps are left in this turn. ${left === 3 ? "Show what you have now, and end with your last message." : "Start nothing new. Bring what you have to a good end, show it, and end with your last message."}]`;
+    if (left === LAST_STEPS || left === ONLY_RESULT) {
+      results.at(-1)!.output += `\n\n[From the workspace: ${left} steps are left in this turn. ${left === ONLY_RESULT ? "From now on you can only write files, change them and show them. Write the result now, show it, and end with your last message." : "Start nothing new. Write the result down now, show it, and end with your last message."}]`;
     }
   }
   log.push({ kind: "note", text: `The agent paused after ${MOST_STEPS} steps. Tell it to go on if you want it to`, at: Date.now() });

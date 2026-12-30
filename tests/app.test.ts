@@ -151,13 +151,16 @@ test("the agent hears how a command ended, what a wrong tool or input does, and 
 test("an agent that finds no end is told in time, and a turn ends", async () => {
   const told: number[] = [];
   const { done, see } = await start((_, step, results) => {
-    if (results.some((one) => one.output.includes("steps are left"))) told.push(step);
+    if (results.some((one) => one.output.includes("steps are left in this turn"))) told.push(step);
+    if (step === 38) return { calls: [["write_file", { path: "result.md", content: "What I know" }], ["show", { title: "The result", path: "result.md" }]] };
     return { calls: [["run", { command: "say more", about: "More" }]] };
   });
   const [lane] = (await see(await done())).lanes;
-  assert.deepEqual(told, [30, 37]);
+  assert.deepEqual(told, [28, 35]);
+  assert.equal(lane.shown, "The result");
+  assert.deepEqual(lane.log.filter((entry: any) => entry.name === "run" && !entry.ok).length, 4);
   assert.match(lane.log.at(-1).text, /paused after 40 steps/);
-  assert.ok(lane.log.every((entry: any) => !String(entry.output).includes("steps are left")));
+  assert.ok(lane.log.every((entry: any) => !String(entry.output).includes("steps are left in this turn")));
 });
 
 test("a file is changed in one place only", async () => {

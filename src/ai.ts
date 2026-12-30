@@ -60,6 +60,9 @@ export interface AiChoice {
   trusted?: boolean;
 }
 
+/** Models on Fireworks that take no word on how long to think, found out by asking */
+const thinkAsTheyLike = new Set<string>();
+
 /** A problem to be told to the person as it is */
 export class AiProblem extends Error {}
 
@@ -225,7 +228,7 @@ async function call(choice: AiChoice, local: boolean, path: string, body?: unkno
   }
   if (answer.status < 200 || answer.status > 299) {
     console.error(`${choice.provider}: ${answer.status}`);
-    throw Object.assign(problem(choice.provider, answer.status), { retry: answer.status === 429 || answer.status >= 500 });
+    throw Object.assign(problem(choice.provider, answer.status), { status: answer.status, retry: answer.status === 429 || answer.status >= 500 });
   }
   try {
     return JSON.parse(answer.text);
@@ -238,9 +241,12 @@ function compatible(choice: AiChoice, local: boolean): Ai {
   // OpenAI's newer models refuse the old name, and many others know only that one.
   const limit = choice.provider === "openai" ? { max_completion_tokens: 32_000 } : { max_tokens: 32_000 };
   async function complete(messages: unknown[], signal?: AbortSignal, tools?: Tool[], session?: string): Promise<any> {
+    // Left alone, GLM thinks for ten times as long as it writes, and an agent has a next step to think in.
+    const effort = choice.provider === "fireworks" && !thinkAsTheyLike.has(choice.model);
     const body = {
       model: choice.model,
       ...limit,
+      ...(effort ? { reasoning_effort: "low" } : {}),
       messages,
       ...(tools ? { tools: tools.map(({ name, description, parameters }) => ({ type: "function", function: { name, description, parameters } })) } : {}),
     };
@@ -248,6 +254,10 @@ function compatible(choice: AiChoice, local: boolean): Ai {
     try {
       answer = await call(choice, local, "/chat/completions", body, signal, session);
     } catch (error) {
+      if (effort && (error as { status?: number }).status === 400) {
+        thinkAsTheyLike.add(choice.model);
+        return complete(messages, signal, tools, session);
+      }
       if (!(error as { retry?: boolean }).retry) throw error;
       await new Promise((resolve) => setTimeout(resolve, 3_000));
       answer = await call(choice, local, "/chat/completions", body, signal, session);

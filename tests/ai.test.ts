@@ -46,6 +46,18 @@ test("the host's own address may be an inner one, and no visitor can say that th
   await assert.rejects(connect({ ...choice, baseUrl }, false).ask({ system: "s", prompt: "p" }), /https/);
 });
 
+test("a model that takes no word on how long to think is asked without one", async () => {
+  const efforts: unknown[] = [];
+  answer = (_, body) => {
+    const { reasoning_effort } = JSON.parse(body);
+    efforts.push(reasoning_effort);
+    return reasoning_effort ? [400, { error: "unknown field" }] : [200, { choices: [{ finish_reason: "stop", message: { content: "hello" } }] }];
+  };
+  const ai = connect({ provider: "fireworks", baseUrl: choice.baseUrl, model: "plain", trusted: true }, false);
+  for (let count = 0; count < 2; count++) assert.equal(await ai.ask({ system: "s", prompt: "p" }), "hello");
+  assert.deepEqual(efforts, ["low", undefined, undefined]);
+});
+
 test("a visitor's address cannot lead inside", async () => {
   for (const url of ["http://sprite.internal/v1", "https://sprite.internal/v1", "https://127.0.0.1/v1", "https://[::1]/", "https://169.254.169.254/", "https://localhost/v1", "http://example.com/v1", "https://example.com:8443/", "https://a:b@example.com/", "https://2130706433/", "nonsense"]) {
     assert.throws(() => parseBaseUrl(url, false), url);
