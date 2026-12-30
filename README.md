@@ -22,12 +22,31 @@ never on the Sprite.
 
 ## How it works
 
-- **The agent has five tools:** run a command, read, write and edit a file, and show something. With Claude it also
-  searches the web. It works until the task is done, and you can stop it at any time.
+- **The agent has five tools:** run a command, read, write and edit a file, and show something. There are more for the
+  services below, and with Claude it searches the web. It works until the task is done, and you can stop it at any time.
 - **What it shows** is a file, a folder, or a server that runs in the machine, live, at a link of its own.
 - **A fork takes the memory along.** Three agents go on from the same running programs, not from a copy of the files.
 - **Going back is a fork too.** Before each message the machine is forked, and the fork sleeps. Up to four are kept.
 - **Idle machines sleep** after ten minutes, and wake when somebody opens what they show.
+
+## Files, speech, memory and sign-in
+
+Each of these is there when it is set up (`.env.example` has the names), and the workspace does without it when not.
+
+- **[Box](https://developer.box.com): your own files.** Visitors connect their own Box and pick files in a list. The
+  agent gets copies of those, and saves into one folder of its own, "Three Wishes". It cannot look at anything else, so
+  a page or file that tries to lead it astray gets no further either. The sign-in is kept encrypted on the server, and
+  no agent or machine gets it.
+- **[Deepgram](https://deepgram.com): speech.** Speak a task in place of typing it. An agent can also turn a recording
+  into text, with the speakers told apart.
+- **[Pinecone](https://pinecone.io): memory.** Earlier tasks are found by what they were about, by you in the list and
+  by the agent, which can go on from their files. Each task that is found is checked to be yours. What you asked for and
+  the agent's last answer are stored there, up to 1,800 characters, until the task is deleted.
+- **[WorkOS](https://workos.com): sign-in,** after the access code. Your tasks are there on your other devices then. It
+  works by PKCE, so no secret is needed for it.
+
+On a Sprite, connectors add the keys of Deepgram, Pinecone and WorkOS. Box's connector belongs to one account, and here
+everybody connects their own, so the secret of the Box app is in the Sprite's settings.
 
 ## Connect your own AI
 
@@ -51,7 +70,7 @@ server over. [SELF-HOSTING.md](SELF-HOSTING.md) has what it needs, and the comma
 ```bash
 pnpm install
 docker build -t three-wishes-machine machine
-pnpm start          # http://127.0.0.1:8080
+pnpm start          # http://127.0.0.1:8080, and the workspace at /app
 ```
 
 Needs Node 22.16 or later, and Docker: without `SANDBAR_URL`, containers stand in for machines, and the page says so. A
@@ -70,6 +89,9 @@ This is the hackathon's set-up: the workspace on a Fly Sprite, and its machines 
    Allow the Sprite `three-wishes`.
 4. **The Sprite.** `SANDBAR_URL=<the connector's gateway address> bash scripts/deploy-sprite.sh`. It prints the access
    code that people need.
+5. **The other services,** as you like. Add the connectors Deepgram and Pinecone, and a Custom API one for
+   `https://api.workos.com` with the WorkOS key as a Bearer token. Give the script `DEEPGRAM_URL`, `PINECONE_URL`,
+   `WORKOS_URL` and `WORKOS_CLIENT_ID`. It takes `BOX_CLIENT_ID` and `BOX_CLIENT_SECRET` from your `.env`.
 
 ## Safety
 

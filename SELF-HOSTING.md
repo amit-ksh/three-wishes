@@ -88,6 +88,10 @@ code and all you do not name stay as they are.
 | `HOST_AI_PROVIDER`, `HOST_AI_KEY`, `HOST_AI_MODEL` | An AI that you pay for, for everybody with the code. The provider is `anthropic`, `openai`, `gemini`, `openrouter`, `fireworks` or `nebius`. Left out: people connect their own |
 | `TURNS_PER_VISITOR`, `TURNS_PER_DAY` | Messages a day, 12 and 30. **With an AI that you pay for, this is what limits the bill**: one task can cost a dollar and more, by the model |
 | `TASKS_AT_ONCE` | 4. Each may use three machines |
+| `BOX_CLIENT_ID`, `BOX_CLIENT_SECRET` | Files from Box. Of an OAuth 2.0 app that may read and write files, with your address and a slash as its redirect URI, such as `https://work.example.com/` |
+| `WORKOS_CLIENT_ID`, `WORKOS_API_KEY` | Sign-in, after the access code. With the same redirect URI |
+| `DEEPGRAM_API_KEY`, `VOICE_MB_PER_DAY` | Speech to text, and how much of it a day for everybody together: 100 MB |
+| `PINECONE_API_KEY` | Finds earlier tasks by their meaning. The index is made at its first use |
 
 They are kept in `/etc/three-wishes.env`, for root alone. A key typed on a command line stays in the shell's history: put
 a space before the line, or write it into that file and run the installer again.
