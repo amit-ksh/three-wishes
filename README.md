@@ -93,3 +93,7 @@ side, a site was tested in 2½ minutes, an app made in 3, a question researched 
 
 All of this repository was made in December 2026, during Fly's Hack-mas and the virtax hackathon. sandbar is a project
 of its own, made for the latter.
+
+## License
+
+Apache-2.0. The fonts are under the SIL Open Font License: see [NOTICE](NOTICE).
