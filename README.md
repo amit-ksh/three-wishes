@@ -81,13 +81,13 @@ This is the hackathon's set-up: the workspace on a Fly Sprite, and its machines 
 ## Tests
 
 `pnpm test` needs nothing else. `scripts/real.ts` runs the whole workspace against real virtax machines, with an AI whose
-answers are written down; CI makes a cluster for it on every push. `scripts/walk.ts` does real tasks through the page.
+answers are written down; CI makes a cluster for it on every push. `scripts/walk.ts` does real tasks through the page, and `scripts/film.ts`
+films one.
 
-**Not tried yet:** a real key of any AI provider.
-
-What was tried: the tests; `scripts/real.ts` on real virtax machines, in CI and from a Sprite through a connector; and
-real tasks on a developer's computer, with containers for machines and Claude Opus 5.6 through Claude Code. Done side by
-side, a site was tested in 2½ minutes, an app made in 3, a question researched in 5, and a poster made three ways in 12.
+**What was tried:** `scripts/real.ts` on real virtax machines, in CI, on a server on AWS, and from a Sprite through the
+connector. The installer, in CI, on a fresh server. And real tasks on the Sprite with GLM-5.4 on Fireworks: an expense
+tracker was done in 1 min 19 s, and a page that compares UPI and credit cards, with its sources, in 4 min. The two cost
+$0.24 together. Of the AI providers, Fireworks alone was tried with a real key, and Claude through Claude Code.
 
 ## What was made when
 

@@ -9,16 +9,20 @@ import { chromium, type Browser, type Page } from "playwright-core";
 const [does, ...rest] = process.argv.slice(2);
 const WIDE = 1920;
 const HIGH = 1080;
-const VIEW = { width: 1440, height: 810 };
+/** What is filmed. The captions have the rest, so that they cover nothing. */
+const SHOWN = 960;
+const VIEW = { width: 1440, height: 720 };
 interface Scene { name: string; frames: { file: string; at: number }[]; end: number }
 
-const open = () => chromium.launch({ channel: process.env.CHANNEL ?? "msedge" });
+// A closed frame in a process of its own is filmed at another scale than the page around it.
+const open = (...more: string[]) => chromium.launch({ channel: process.env.CHANNEL ?? "msedge", args: [...more, "--disable-features=IsolateSandboxedIframes", "--disable-site-isolation-trials"] });
 
 async function record(at: string, out: string) {
   rmSync(path.join(out, "frames"), { recursive: true, force: true });
   mkdirSync(path.join(out, "frames"), { recursive: true });
-  const browser = await open();
-  const context = await browser.newContext({ viewport: VIEW, deviceScaleFactor: WIDE / VIEW.width });
+  // Set for the whole browser, the scale is that of the frames too.
+  const browser = await open(`--force-device-scale-factor=${WIDE / VIEW.width}`, `--window-size=${VIEW.width},${VIEW.height}`);
+  const context = await browser.newContext({ viewport: null });
   const page = await context.newPage();
   await page.addInitScript(() => {
     // A headless browser draws no pointer.
@@ -38,6 +42,14 @@ async function record(at: string, out: string) {
   let scene: Scene | undefined;
   let count = 0;
   const cdp = await context.newCDPSession(page);
+  const { windowId } = await cdp.send("Browser.getWindowForTarget");
+  for (let tries = 0; tries < 4; tries++) {
+    const [width, height] = await page.evaluate(() => [innerWidth, innerHeight]);
+    if (Math.abs(width - VIEW.width) < 2 && Math.abs(height - VIEW.height) < 2) break;
+    const { bounds } = await cdp.send("Browser.getWindowBounds", { windowId });
+    await cdp.send("Browser.setWindowBounds", { windowId, bounds: { width: bounds.width! + VIEW.width - width, height: bounds.height! + VIEW.height - height } });
+    await page.waitForTimeout(300);
+  }
   cdp.on("Page.screencastFrame", ({ data, sessionId }) => {
     void cdp.send("Page.screencastFrameAck", { sessionId }).catch(() => {});
     if (!scene) return;
@@ -45,7 +57,7 @@ async function record(at: string, out: string) {
     writeFileSync(path.join(out, file), Buffer.from(data, "base64"));
     scene.frames.push({ file, at: Date.now() });
   });
-  await cdp.send("Page.startScreencast", { format: "jpeg", quality: 92, maxWidth: WIDE, maxHeight: HIGH, everyNthFrame: 2 });
+  await cdp.send("Page.startScreencast", { format: "jpeg", quality: 92, maxWidth: WIDE, maxHeight: SHOWN, everyNthFrame: 2 });
   const begin = async (name: string) => {
     if (scene) scene.end = Date.now();
     scene = { name, frames: [], end: 0 };
@@ -186,7 +198,7 @@ async function cut(out: string) {
     *{box-sizing:border-box;margin:0}body{width:${WIDE}px;height:${HIGH}px;font:500 34px/1.4 Text;color:#23204d;overflow:hidden}
     h1{font:400 150px/1.05 Display;letter-spacing:-.015em}h2{font:400 84px/1.1 Display}
     .card{height:100%;background:#f4b52c;display:grid;place-content:center;justify-items:center;text-align:center;gap:36px;padding:90px}
-    .caption{position:absolute;left:0;right:0;bottom:44px;display:flex;justify-content:center}.caption p{background:#23204d;color:#fff9ea;border-radius:18px;padding:18px 36px;font:600 38px/1.3 Text;max-width:1560px;text-align:center;box-shadow:0 6px 30px #0005}
+    .caption{position:absolute;left:0;right:0;bottom:0;height:${HIGH - SHOWN}px;background:#23204d;color:#fff9ea;display:grid;place-content:center;text-align:center;font:600 37px/1.25 Text;padding:0 60px}
     .clock{position:absolute;right:44px;top:44px;background:#17695a;color:#fff;border-radius:14px;padding:10px 24px;font:600 30px/1.3 Text}</style>`;
   const draw = async (html: string, file: string, clear: boolean) => {
     await page.setContent(`<!doctype html>${style}<body style="${clear ? "background:transparent" : ""}">${html}</body>`);
@@ -202,7 +214,7 @@ async function cut(out: string) {
     const input: string[] = [];
     let speed = 1;
     if (shot.card) {
-      await draw(`<div class="card">${shot.card}</div>`, `${name}-base.png`, false);
+      await draw(`<div class="card">${shot.card.replace(/src='([\w.-]+)'/g, (_, file) => `src="data:image/png;base64,${readFileSync(path.join(out, file)).toString("base64")}"`)}</div>`, `${name}-base.png`, false);
       input.push("-loop", "1", "-t", String(shot.seconds), "-i", `parts/${name}-base.png`);
     } else {
       const scene = scenes.find((one) => one.name === shot.scene);
@@ -217,9 +229,9 @@ async function cut(out: string) {
     // What is sped up says so, and how long it took.
     const took = speed > 1.6 && !shot.card ? (speed * shot.seconds) : 0;
     const clock = took ? `<div class="clock">Sped up ${Math.round(speed)}×. It took ${took >= 90 ? `${Math.floor(took / 60)} min ${Math.round(took % 60)} s` : `${Math.round(took)} s`}</div>` : "";
-    await draw(`${clock}${shot.caption ? `<div class="caption"><p>${shot.caption}</p></div>` : ""}`, `${name}-over.png`, true);
+    await draw(`${clock}${shot.caption ? `<div class="caption">${shot.caption}</div>` : ""}`, `${name}-over.png`, true);
     ffmpeg(...input, "-loop", "1", "-i", `parts/${name}-over.png`, "-filter_complex",
-      `[0:v]scale=${WIDE}:${HIGH}:force_original_aspect_ratio=decrease,pad=${WIDE}:${HIGH}:(ow-iw)/2:(oh-ih)/2,fps=30,setsar=1[a];[a][1:v]overlay=0:0:shortest=0,trim=duration=${shot.seconds},fade=t=in:st=0:d=0.25,format=yuv420p[v]`,
+      `[0:v]scale=${WIDE}:${shot.card ? HIGH : SHOWN},pad=${WIDE}:${HIGH}:0:0,fps=30,setsar=1[a];[a][1:v]overlay=0:0:shortest=0,trim=duration=${shot.seconds},fade=t=in:st=0:d=0.25,format=yuv420p[v]`,
       "-map", "[v]", "-t", String(shot.seconds), "-c:v", "libx264", "-preset", "medium", "-crf", "19", "-r", "30", `parts/${name}.mp4`);
     list.push(`file '${name}.mp4'`);
     const stamp = (seconds: number) => new Date(seconds * 1000).toISOString().slice(11, 23).replace(".", ",");
