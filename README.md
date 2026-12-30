@@ -4,9 +4,9 @@ A workspace where every task gets an agent with a computer of its own. Ask it to
 a website, work through a spreadsheet, fix code or write a document. It works in a Linux machine with a shell, files, a
 browser and the internet, and shows you the result beside the conversation.
 
-[![Watch the demo: three agents build the same app in three ways](docs/video.jpg)](https://youtu.be/Wlcjf41HYEM)
+[![Watch the demo: three agents build the same app in three ways](docs/video.jpg)](https://youtu.be/ngbGS7AlnSE)
 
-**[Watch the demo](https://youtu.be/Wlcjf41HYEM)** (2½ minutes) · **[See it live](https://three-wishes-b7zk.sprites.app)** (to start a task you need an access code) · **[Run it yourself](SELF-HOSTING.md)**
+**[Watch the demo](https://youtu.be/ngbGS7AlnSE)** (2½ minutes) · **[See it live](https://three-wishes-b7zk.sprites.app)** (to start a task you need an access code) · **[Run it yourself](SELF-HOSTING.md)**
 
 ## Built with
 

@@ -12,7 +12,7 @@ $("wish").addEventListener("submit", (event) => {
 
 $("play").addEventListener("click", () => {
   const film = document.createElement("iframe");
-  film.src = "https://www.youtube-nocookie.com/embed/Wlcjf41HYEM?autoplay=1&rel=0";
+  film.src = "https://www.youtube-nocookie.com/embed/ngbGS7AlnSE?autoplay=1&rel=0";
   film.title = "Demo video of Three Wishes";
   film.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen";
   film.allowFullscreen = true;
