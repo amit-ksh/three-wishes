@@ -17,7 +17,7 @@ button.main { background: var(--ink); color: var(--paper); } button.main:hover {
 button.quiet:hover, .button:hover { background: rgb(35 32 77 / .1); }
 button.small { min-height: 32px; padding: .15rem .7rem; font-size: .9rem; border-width: 1.5px; }
 button.link { min-height: 0; padding: 0; border: 0; border-radius: 4px; font-weight: 400; text-decoration: underline; text-underline-offset: .15em; text-align: left; }
-button.live { background: var(--bad); border-color: var(--bad); color: #fff; font-variant-numeric: tabular-nums; }
+button.live, button.quiet.live:hover { background: var(--bad); border-color: var(--bad); color: #fff; font-variant-numeric: tabular-nums; }
 .icon { width: 1.15em; height: 1.15em; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .name { display: inline-flex; align-items: center; gap: .5rem; min-width: 0; overflow-wrap: anywhere; }
 button.link { gap: .4rem; }

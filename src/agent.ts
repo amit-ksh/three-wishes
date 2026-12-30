@@ -258,6 +258,8 @@ export async function plan(ai: Ai, said: Entry[], ask: string, signal: AbortSign
   const question = {
     system: `Three agents will work on the same task side by side, each in a copy of the same machine, and the person keeps one result. Give three ways to go about it that really differ: in the approach, the angle or the design, and not in details. Each has to fulfil the whole task alone.
 
+Each agent has a Linux machine, and the person looks at the result in their browser: an app is a web app, unless they ask for something else.
+
 Answer with JSON only: {"ways": [{"name": "1 to 3 words", "idea": "one sentence of at most 25 words"}, …]}, exactly three, in the language of the task.`,
     prompt: `${before.length ? `Before:\n${before.slice(-6).join("\n")}\n\n` : ""}The task:\n${ask}`,
     schema: { type: "object", additionalProperties: false, required: ["ways"], properties: { ways: { type: "array", items: { type: "object", additionalProperties: false, required: ["name", "idea"], properties: { name: short, idea: short } } } } },
