@@ -148,6 +148,18 @@ test("the agent hears how a command ended, what a wrong tool or input does, and 
   assert.deepEqual(talks[1].said.map((one) => one.kind), ["user", "tool", "tool", "tool", "tool", "tool", "say", "user"]);
 });
 
+test("an agent that finds no end is told in time, and a turn ends", async () => {
+  const told: number[] = [];
+  const { done, see } = await start((_, step, results) => {
+    if (results.some((one) => one.output.includes("steps are left"))) told.push(step);
+    return { calls: [["run", { command: "say more", about: "More" }]] };
+  });
+  const [lane] = (await see(await done())).lanes;
+  assert.deepEqual(told, [30, 37]);
+  assert.match(lane.log.at(-1).text, /paused after 40 steps/);
+  assert.ok(lane.log.every((entry: any) => !String(entry.output).includes("steps are left")));
+});
+
 test("a file is changed in one place only", async () => {
   const outputs: string[] = [];
   const { done } = await start((_, step, results) => {
