@@ -113,7 +113,7 @@ label { display: grid; gap: .3rem; font-weight: 600; }
 
 dialog { border: 2px solid var(--ink); border-radius: 18px; background: var(--paper); color: inherit; padding: 1.4rem; width: min(480px, calc(100vw - 2rem)); }
 .crumbs { display: flex; flex-wrap: wrap; gap: .4rem; } .picker { list-style: none; margin: 0; padding: .3rem .7rem; background: #fff; border: 2px solid var(--ink); border-radius: 10px; height: 260px; overflow: auto; }
-.picker li { display: flex; gap: .7rem; align-items: center; padding: .4rem 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; } .picker li:last-child { border: 0; } .picker input { width: 1.15rem; height: 1.15rem; flex: none; accent-color: var(--ink); }
+.picker li { display: flex; gap: .7rem; align-items: center; padding: .4rem 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; } .picker li:last-child { border: 0; } .picker .empty { display: grid; gap: .9rem; padding: .7rem 0; } .picker input { width: 1.15rem; height: 1.15rem; flex: none; accent-color: var(--ink); }
 dialog::backdrop { background: rgb(35 32 77 / .6); }
 
 @media (max-width: 1000px) {

@@ -615,7 +615,8 @@ async function openFolder(id) {
     fill(list, entries.length ? entries.map((one) => {
       const tick = el("input", { type: "checkbox", checked: chosen.has(one.id), "aria-label": `Pick ${one.name}`, onchange: () => { if (tick.checked) chosen.set(one.id, one); else chosen.delete(one.id); count(); } });
       return el("li", {}, picks && tick, one.type === "folder" ? el("button", { type: "button", className: "link", onclick: () => openFolder(one.id) }, icon("folder"), one.name) : el("span", { className: "name" }, icon("file"), one.name));
-    }) : el("li", { className: "soft" }, "This folder is empty"));
+    }) : el("li", { className: "empty" }, el("p", {}, "This folder is empty. Put files into it in Box, then look again. Files on this device need no Box: use “Add files”."),
+      el("div", { className: "row" }, el("a", { className: "button", href: `https://app.box.com/folder/${id}`, target: "_blank", rel: "noreferrer" }, icon("open"), "Open Box"), el("button", { type: "button", className: "quiet", onclick: () => openFolder(id) }, icon("again"), "Look again"))));
   } catch (error) {
     fill(list);
     $("box-error").textContent = error.message;
