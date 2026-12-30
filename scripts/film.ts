@@ -1,6 +1,6 @@
 // Films the workspace as a person uses it, and puts the demo video together. It needs ffmpeg, and Edge or Chrome.
 //   CODE=access-code node --experimental-strip-types scripts/film.ts record https://ADDRESS video
-//   node --experimental-strip-types scripts/film.ts cut video
+//   node --experimental-strip-types scripts/film.ts cut video [shots FILM]
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -185,8 +185,8 @@ async function record(at: string, out: string) {
 
 interface Shot { scene?: string; card?: string; seconds: number; caption?: string; clock?: boolean }
 
-async function cut(out: string) {
-  const { shots } = JSON.parse(readFileSync(path.join(out, "shots.json"), "utf8")) as { shots: Shot[] };
+async function cut(out: string, plan = "shots", film = "three-wishes-demo") {
+  const { shots } = JSON.parse(readFileSync(path.join(out, `${plan}.json`), "utf8")) as { shots: Shot[] };
   const scenes: Scene[] = existsSync(path.join(out, "scenes.json")) ? JSON.parse(readFileSync(path.join(out, "scenes.json"), "utf8")) : [];
   const parts = path.join(out, "parts");
   rmSync(parts, { recursive: true, force: true });
@@ -240,11 +240,11 @@ async function cut(out: string) {
   }
   await browser.close();
   writeFileSync(path.join(parts, "list.txt"), list.join("\n"));
-  ffmpeg("-f", "concat", "-safe", "0", "-i", "parts/list.txt", "-f", "lavfi", "-t", String(at), "-i", "anullsrc=r=44100:cl=stereo", "-c:v", "copy", "-c:a", "aac", "-shortest", "-movflags", "+faststart", "three-wishes-demo.mp4");
-  writeFileSync(path.join(out, "three-wishes-demo.srt"), titles.join("\n"));
-  console.log(`${path.join(out, "three-wishes-demo.mp4")}: ${Math.floor(at / 60)} min ${Math.round(at % 60)} s`);
+  ffmpeg("-f", "concat", "-safe", "0", "-i", "parts/list.txt", "-f", "lavfi", "-t", String(at), "-i", "anullsrc=r=44100:cl=stereo", "-c:v", "copy", "-c:a", "aac", "-shortest", "-movflags", "+faststart", `${film}.mp4`);
+  writeFileSync(path.join(out, `${film}.srt`), titles.join("\n"));
+  console.log(`${path.join(out, `${film}.mp4`)}: ${Math.floor(at / 60)} min ${Math.round(at % 60)} s`);
 }
 
 if (does === "record") await record(rest[0], rest[1]);
-else if (does === "cut") await cut(rest[0]);
+else if (does === "cut") await cut(rest[0], rest[1], rest[2]);
 else console.error("film.ts record ADDRESS OUT, or film.ts cut OUT");
