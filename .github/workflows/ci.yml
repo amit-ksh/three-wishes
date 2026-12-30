@@ -18,7 +18,7 @@ jobs:
       - run: pnpm test
       - run: shellcheck scripts/*.sh
 
-  # A virtax cluster on the runner, sandbar on it, and the app against both.
+  # A virtax cluster on the runner, sandbar on it, and the workspace against both.
   machines:
     runs-on: ubuntu-26.04
     timeout-minutes: 45
@@ -47,9 +47,11 @@ jobs:
       - run: sandbar/ci/gateway.sh sandbar/bin
       - run: bash scripts/template.sh sandbar/bin
       - run: npm install -g pnpm@10.33.4 && pnpm install --frozen-lockfile
-      - name: The app on real machines
+      - name: The workspace on real machines
         run: |
+          . ~/sandbar-cluster/cluster.env
           . ~/sandbar-cluster/client.env
+          export INSIDE="$VIRTAX_API:5000 $VIRTAX_API:7400"
           SANDBAR_URL=https://api.$E2B_DOMAIN SANDBAR_API_KEY=$E2B_API_KEY timeout 300 node --experimental-strip-types scripts/real.ts
       - if: failure()
         run: tail -100 ~/sandbar-cluster/gateway.log

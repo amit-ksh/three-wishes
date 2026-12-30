@@ -1,34 +1,34 @@
 # Three Wishes
 
-Say what app you need. An agent builds three that work, each in a microVM of its own. You try them side by side, keep
-one, and go on changing it.
+A workspace where every task gets an agent with a computer of its own. Ask it to build an app, research a question, test
+a website, work through a spreadsheet, fix code or write a document. It works in a Linux machine with a shell, files, a
+browser and the internet, and shows you the result beside the conversation.
 
-The agent runs on a [Fly Sprite](https://fly.io/sprites). The apps run on [virtax](https://virtax.dev), through
+**Try 3 ways** forks the running machine into three. An agent goes about the task in another way in each, and you keep
+the best. Every message can be gone back from, with the machine as it was then.
+
+The agent runs on a [Fly Sprite](https://fly.io/sprites). Its machines run on [virtax](https://virtax.dev), through
 [sandbar](https://github.com/amit-ksh/sandbar). Between the two is a Sprites connector, so the key to the machines is
 never on the Sprite.
 
 ```
- browser ──▶ Sprite: web page + agent ──connector──▶ sandbar ──▶ virtax: one microVM for each app
+ browser ──▶ Sprite: web page + agent ──connector──▶ sandbar ──▶ virtax: one microVM for each task
                          └──▶ the visitor's own AI
 ```
 
-## What happens to a wish
+## How it works
 
-1. A machine starts from a template in which the app server is already running. Meanwhile the AI plans: a title, the
-   starting data, and three different ways to do the job.
-2. The data goes into that machine, and the **running machine is forked into three**. Each fork wakes with the server
-   and the data in its memory.
-3. The AI writes three versions at the same time, one for each fork.
-4. The agent **tries each page inside its own machine**: it loads it, runs its scripts and presses its buttons. What
-   breaks goes back to the AI, up to twice. A fault that shows only in your browser is reported and mended too, once.
-5. You keep one. The other machines are deleted. Yours sleeps when nobody uses it, and wakes when its link is opened.
-6. **A change is a fork as well.** Your app is forked with its data, and the change is made in the fork. Undo goes back
-   to the machine from before.
+- **The agent has five tools:** run a command, read, write and edit a file, and show something. With Claude it also
+  searches the web. It works until the task is done, and you can stop it at any time.
+- **What it shows** is a file, a folder, or a server that runs in the machine, live, at a link of its own.
+- **A fork takes the memory along.** Three agents go on from the same running programs, not from a copy of the files.
+- **Going back is a fork too.** Before each message the machine is forked, and the fork sleeps. Up to four are kept.
+- **Idle machines sleep** after ten minutes, and wake when somebody opens what they show.
 
 ## Connect your own AI
 
-Anthropic, OpenAI, Google Gemini, OpenRouter, Fireworks, Nebius, or any other OpenAI-compatible service. The app tries
-the key by asking which models it can use, and you choose one.
+Anthropic, OpenAI, Google Gemini, OpenRouter, Fireworks, Nebius, or any other OpenAI-compatible service with a model
+that can use tools. The key is tried by asking which models it can use, and you choose one.
 
 The key is encrypted and kept in a cookie that page scripts cannot read. The server uses it for your requests and does
 not store it. Whoever runs the server could still read it, so use a key with a spending limit.
@@ -37,11 +37,13 @@ not store it. Whoever runs the server could still read it, so use a key with a s
 
 ```bash
 pnpm install
+docker build -t three-wishes-machine machine
 pnpm start          # http://127.0.0.1:8080
 ```
 
-Needs Node 22.16 or later. Without `SANDBAR_URL` there are no machines: the apps run on a stand-in inside the server,
-which the page says at the top. `HOST_AI_PROVIDER=claude-cli` in `.env` uses the Claude Code you are signed in to.
+Needs Node 22.16 or later, and Docker: without `SANDBAR_URL`, containers stand in for machines, and the page says so. A
+fork of a container has its files, and not what ran in it. `HOST_AI_PROVIDER=claude-cli` in `.env` uses the Claude Code
+you are signed in to.
 
 ## Put it online
 
@@ -51,25 +53,32 @@ which the page says at the top. `HOST_AI_PROVIDER=claude-cli` in `.env` uses the
    `scripts/server.sh` ends by telling how.
 3. **A Custom API connector on Fly.** Base URL: that address. Token: sandbar's API key, as the header `X-Api-Key`.
    Allow the Sprite `three-wishes`.
-4. **The Sprite.** `SANDBAR_URL=<the connector's gateway address> bash scripts/deploy-sprite.sh`
+4. **The Sprite.** `SANDBAR_URL=<the connector's gateway address> bash scripts/deploy-sprite.sh`. It prints the access
+   code that people need.
 
 ## Safety
 
-- What the AI wrote runs in a microVM without internet access.
-- In the browser, a small app has no origin: no cookies, no storage, and no address to talk to but its own data.
-- **Anyone with an app's link can use it and see its data**, as with a shared document.
+- The agent's commands run in a microVM. It reaches the internet, and not the network its server is in. No key is in it.
+- **The access code is needed by everybody**, also with an AI key of their own: a task is a machine on your server.
+- What an agent shows has no origin in the browser: no cookies, no storage, and no address to talk to but its own.
+- **Anyone with the link to a result can use it and see it**, as with a shared document.
+- Files are handed over as downloads and never opened on the workspace's own address.
 - An address given for a custom AI cannot lead to a private network or to the connector gateway.
-- Wishes are limited by visitor, by address and by day.
+- Web pages and files can hold text that tries to lead the agent astray. It is told to treat it as material, which helps
+  and is no guarantee. What it can do about it is limited to its machine.
 
 ## Tests
 
-`pnpm test` needs nothing else. `scripts/real.ts` runs the whole app against real virtax machines, with an AI whose
-answers are written down; CI makes a cluster for it on every push. `scripts/walk.ts` goes through the app in a browser.
+`pnpm test` needs nothing else. `scripts/real.ts` runs the whole workspace against real virtax machines, with an AI whose
+answers are written down; CI makes a cluster for it on every push. `scripts/walk.ts` does real tasks through the page.
 
-**Not tried yet:** the app on real virtax machines, on a Sprite, and through a connector; and a real key of any provider.
-What was tried: the tests, and real wishes made on a developer's computer with Claude Opus 5.6 through Claude Code, on
-the stand-in for machines. In the last of them all three versions were ready in 2 min 56 s, and a change took 19 s with
-the picture-taking around it.
+**Not tried yet:** this version on real virtax machines, on a Sprite, and through a connector; and a real key of any
+provider. An earlier version, which made apps only, passed on real virtax machines: a running machine was forked into
+three in 568 ms, and one that slept woke in 316 ms.
+
+What was tried: the tests, and real tasks on a developer's computer, with containers for machines and Claude Opus 5.6
+through Claude Code. Done side by side, a site was tested in 2½ minutes, an app made in 3, a question researched in 5,
+and a poster made three ways in 12.
 
 ## What was made when
 

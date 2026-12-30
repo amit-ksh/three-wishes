@@ -21,13 +21,13 @@ fi
 url=$("$FLY" sprites info -o "$ORG" -s "$SPRITE" | grep -oE 'https://[A-Za-z0-9.-]+\.sprites\.app' | head -1)
 [ -n "$url" ] || { echo "The Sprite's address could not be read" >&2; exit 1; }
 
-tar czf - package.json pnpm-lock.yaml src public machine/runtime.mjs |
+tar czf - package.json pnpm-lock.yaml src public |
   "$FLY" sprites exec -o "$ORG" -s "$SPRITE" --stdin -- bash -c "mkdir -p $APP && tar xzf - -C $APP"
 on_sprite "cd $APP && (command -v pnpm >/dev/null || npm install -g pnpm) && pnpm install --prod --frozen-lockfile"
 
 # The secret and the access code are made there once, and kept.
 on_sprite "cd $APP && [ -f .env ] || (umask 077 && printf 'HOST=0.0.0.0\nPORT=8080\nPUBLIC_URL=%s\nDATA_DIR=$APP/data\nKEEP_AWAKE=yes\nAPP_SECRET=%s\nACCESS_CODE=%s\n' '$url' \$(openssl rand -hex 32) \$(openssl rand -hex 5) > .env)"
-for name in SANDBAR_URL HOST_AI_PROVIDER HOST_AI_URL HOST_AI_MODEL WISHES_PER_DAY WISHES_PER_VISITOR; do
+for name in SANDBAR_URL HOST_AI_PROVIDER HOST_AI_URL HOST_AI_MODEL TURNS_PER_DAY TURNS_PER_VISITOR; do
   value=${!name:-}
   [ -n "$value" ] || continue
   [[ $value =~ ^[A-Za-z0-9_.:/-]+$ ]] || { echo "$name has letters it should not have" >&2; exit 1; }

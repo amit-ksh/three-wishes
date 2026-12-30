@@ -3,25 +3,26 @@ import type http from "node:http";
 import { fileURLToPath } from "node:url";
 import { AiProblem, connect, models, PROVIDERS, type Ai, type AiChoice } from "./ai.ts";
 import type { Config } from "./config.ts";
-import { openDb, type Wish } from "./db.ts";
+import { openDb, type Task } from "./db.ts";
 import { createServer, HttpError, type Ctx } from "./http.ts";
 import { MachineGone, type Machines } from "./machines.ts";
-import { createWishes } from "./wishes.ts";
+import { createTasks, type Message } from "./tasks.ts";
 
 const MONTH = 30 * 86_400;
 
-/** What is shown of a small app gets a page's rights and nobody's identity: no cookies, no other address. */
-const appPolicy = (origin: string, id: string) =>
+/** What an agent made gets a page's rights and nobody's identity: no cookies, no storage, no address but its own. */
+const madePolicy = (at: string) =>
   [
-    "sandbox allow-scripts allow-forms allow-modals allow-downloads",
+    "sandbox allow-scripts allow-forms allow-modals allow-downloads allow-popups allow-popups-to-escape-sandbox",
     "default-src 'none'",
-    "script-src 'unsafe-inline'",
-    "style-src 'unsafe-inline'",
-    "img-src data: blob:",
-    "media-src data: blob:",
-    "font-src data:",
-    `connect-src ${origin}/a/${id}/api/data`,
-    "form-action 'none'",
+    `script-src 'unsafe-inline' 'unsafe-eval' blob: ${at}`,
+    `style-src 'unsafe-inline' ${at}`,
+    `img-src data: blob: ${at}`,
+    `media-src data: blob: ${at}`,
+    `font-src data: ${at}`,
+    `worker-src blob: ${at}`,
+    `connect-src data: blob: ${at}`,
+    `form-action ${at}`,
     "base-uri 'none'",
     "frame-ancestors 'self'",
   ].join("; ");
@@ -36,7 +37,7 @@ export interface Parts {
 export function createApp(config: Config, parts: Parts) {
   const { machines } = parts;
   const db = openDb(config.dataDir);
-  const wishes = createWishes(db, machines, config, parts.awake);
+  const tasks = createTasks(db, machines, config, parts.awake);
   const { server, add } = createServer(fileURLToPath(new URL("../public", import.meta.url)), config.publicUrl, config.local);
   const secure = config.publicUrl.startsWith("https:");
   const key = createHash("sha256").update(`cookies:${config.secret}`).digest();
@@ -108,12 +109,17 @@ export function createApp(config: Config, parts: Parts) {
     return found;
   };
 
-  function mine(ctx: Ctx): Wish {
-    const wish = db.wish(ctx.params[0]);
-    if (!wish || wish.owner !== owner(ctx)) throw new HttpError(404, "This wish is not here");
-    return wish;
+  function mine(ctx: Ctx): Task {
+    const task = db.task(ctx.params[0]);
+    if (!task || task.owner !== owner(ctx)) throw new HttpError(404, "This task is not here");
+    return task;
   }
   const whoPays = (ctx: Ctx) => [`visitor:${owner(ctx)}`, `ip:${hashed(ctx.ip + config.secret)}`];
+
+  /** On a server that others reach, nobody gets a machine without the code. */
+  function letIn(ctx: Ctx) {
+    if (config.accessCode && !same(cookie(ctx.req, "pass") ?? "", passOf(config.accessCode))) throw new HttpError(403, "Enter the access code first");
+  }
 
   add("GET", /^\/api\/me$/, (ctx) => {
     const me = owner(ctx, true)!;
@@ -121,10 +127,10 @@ export function createApp(config: Config, parts: Parts) {
     return {
       ai: own ? { provider: own.provider, name: PROVIDERS[own.provider]?.name, model: own.model } : null,
       host: mayUseHost(ctx),
-      code: Boolean(config.hostAi && config.accessCode) && !mayUseHost(ctx),
+      code: Boolean(config.accessCode) && !same(cookie(ctx.req, "pass") ?? "", passOf(config.accessCode!)),
       real: machines.real,
       providers: Object.entries(PROVIDERS).map(([id, { name, keys }]) => ({ id, name, keys: keys ?? null })),
-      wishes: db.wishesOf(me).map(({ id, title, emoji, text, status }) => ({ id, title, emoji, text, status })),
+      tasks: db.tasksOf(me).map(({ id, title, status }) => ({ id, title, status })),
     };
   });
 
@@ -157,47 +163,91 @@ export function createApp(config: Config, parts: Parts) {
     setCookie(ctx.res, "pass", passOf(config.accessCode));
   });
 
-  add("POST", /^\/api\/wishes$/, async (ctx) => {
-    const wish = text((await ctx.body()).text, "your wish", 1_500, 3);
+  async function message(ctx: Ctx): Promise<Message> {
+    const asked = await ctx.body();
+    const files = (Array.isArray(asked.files) ? asked.files : []).slice(0, 10).map((file) => ({ name: String(file?.name ?? "file"), content: Buffer.from(String(file?.base64 ?? ""), "base64") }));
+    return { text: text(asked.text, "what you want done", 20_000, 2), files, three: asked.three === true };
+  }
+
+  add("POST", /^\/api\/tasks$/, async (ctx) => {
+    letIn(ctx);
+    const said = await message(ctx);
     const me = owner(ctx);
     if (!me) throw new HttpError(401, "Allow cookies for this site, and load the page again");
-    return { id: wishes.make(me, whoPays(ctx), wish, ai(ctx)) };
+    return { id: tasks.make(me, whoPays(ctx), said, ai(ctx)) };
   });
-  const one = "/api/wishes/([\\w-]+)";
-  add("GET", new RegExp(`^${one}$`), (ctx) => wishes.view(mine(ctx)));
-  add("DELETE", new RegExp(`^${one}$`), (ctx) => wishes.remove(mine(ctx)));
-  add("POST", new RegExp(`^${one}/pick$`), async (ctx) => wishes.pick(mine(ctx), String((await ctx.body()).variant)));
-  add("POST", new RegExp(`^${one}/undo$`), (ctx) => wishes.undo(mine(ctx)));
-  add("POST", new RegExp(`^${one}/change$`), async (ctx) => {
-    const asked = text((await ctx.body()).text, "what to change", 1_500, 3);
-    return wishes.change(mine(ctx), whoPays(ctx), asked, ai(ctx));
+  const one = "/api/tasks/([\\w-]+)";
+  add("GET", new RegExp(`^${one}$`), (ctx) => {
+    const task = mine(ctx);
+    const revision = tasks.revision(task);
+    if (new URL(ctx.path, "http://here").searchParams.get("seen") === String(revision)) return { same: true, working: tasks.view(task).working };
+    return { revision, ...tasks.view(task) };
   });
-  add("POST", new RegExp(`^${one}/broken$`), async (ctx) => {
-    const { variant, message } = await ctx.body();
-    return { fixing: wishes.broken(mine(ctx), String(variant), text(message, "a message", 500), ai(ctx)) };
+  add("DELETE", new RegExp(`^${one}$`), (ctx) => tasks.remove(mine(ctx)));
+  add("POST", new RegExp(`^${one}/say$`), async (ctx) => {
+    letIn(ctx);
+    const said = await message(ctx);
+    tasks.say(mine(ctx), whoPays(ctx), said, ai(ctx));
+  });
+  add("POST", new RegExp(`^${one}/stop$`), async (ctx) => {
+    const { lane } = await ctx.body();
+    tasks.stop(mine(ctx), lane ? String(lane) : undefined);
+  });
+  add("POST", new RegExp(`^${one}/keep$`), async (ctx) => tasks.keep(mine(ctx), String((await ctx.body()).lane)));
+  add("POST", new RegExp(`^${one}/back$`), async (ctx) => tasks.back(mine(ctx), String((await ctx.body()).to)));
+
+  const laneOf = (ctx: Ctx) => {
+    const task = mine(ctx);
+    const lane = db.lane(ctx.params[1]);
+    if (lane?.task !== task.id) throw new HttpError(404, "This is not here");
+    return lane;
+  };
+  add("GET", new RegExp(`^${one}/files/([\\w-]+)$`), async (ctx) => gone(() => tasks.files(laneOf(ctx))));
+  add("GET", new RegExp(`^${one}/file/([\\w-]+)$`), async (ctx) => {
+    const path = new URL(ctx.path, "http://here").searchParams.get("path") ?? "";
+    const answer = await gone(() => tasks.file(laneOf(ctx), path));
+    if (answer.status !== 200) throw new HttpError(404, "This file is not there");
+    const name = path.split("/").at(-1)!.replace(/[^\w. -]/g, "_");
+    // Handed over and never opened here: it would run with this site's rights.
+    ctx.res.writeHead(200, { "content-type": "application/octet-stream", "content-disposition": `attachment; filename="${name}"`, "cache-control": "no-store" }).end(answer.body);
   });
 
-  // The small apps. Whoever has an app's address can use it, as with a shared document.
-
-  async function app(ctx: Ctx, path: string, body?: string) {
-    const [id] = ctx.params;
-    ctx.res.setHeader("content-security-policy", appPolicy(config.publicUrl, id));
-    const variant = db.variant(id);
-    if (!variant?.html || variant.status === "failed") throw new HttpError(404, "This app is not here");
+  async function gone<T>(job: () => Promise<T>): Promise<T> {
     try {
-      const answer = await machines.request(variant.machine, ctx.req.method!, path, body);
-      // Its page has no origin, so to a browser even its own address is another's.
-      ctx.res.writeHead(answer.status, { "content-type": answer.type, "cache-control": "no-store", "access-control-allow-origin": "*" }).end(answer.body);
+      return await job();
     } catch (error) {
-      if (error instanceof MachineGone) throw new HttpError(410, "The machine this app ran on is gone");
+      if (error instanceof MachineGone) throw new HttpError(410, "The machine of this task is gone");
       throw error;
     }
   }
-  const at = "^/a/([\\w-]{24})/";
-  add("GET", new RegExp(`${at}$`), (ctx) => app(ctx, "/"));
-  add("GET", new RegExp(`${at}api/data$`), (ctx) => app(ctx, "/api/data"));
-  add("PUT", new RegExp(`${at}api/data$`), async (ctx) => app(ctx, "/api/data", await ctx.text()), true);
-  add("OPTIONS", new RegExp(`${at}api/data$`), (ctx) => void ctx.res.writeHead(204, { "access-control-allow-origin": "*", "access-control-allow-methods": "GET, PUT", "access-control-allow-headers": "content-type", "access-control-max-age": "600" }).end(), true);
 
-  return { server, db, wishes };
+  // What the agent shows. Whoever has its address can use it, as with a shared document.
+
+  add("*", /^\/a\/([\w-]{24})(\/.*)$/, async (ctx) => {
+    const [id, path] = ctx.params;
+    const at = `${config.publicUrl}/a/${id}/`;
+    ctx.res.setHeader("content-security-policy", madePolicy(at));
+    // Its page has no origin, so to a browser even its own address is another's.
+    ctx.res.setHeader("access-control-allow-origin", "*");
+    if (ctx.req.method === "OPTIONS") {
+      ctx.res.writeHead(204, { "access-control-allow-methods": "GET, HEAD, POST, PUT, PATCH, DELETE", "access-control-allow-headers": ctx.req.headers["access-control-request-headers"] ?? "content-type", "access-control-max-age": "600" }).end();
+      return;
+    }
+    let plain = path;
+    try {
+      plain = decodeURIComponent(path);
+    } catch {
+      throw new HttpError(400, "This address cannot be read");
+    }
+    const lane = db.lane(id);
+    // The paths that are for the agent alone are open to nobody else, however they are written.
+    if (!lane?.shown || plain.includes("-agent-")) throw new HttpError(404, "There is nothing here");
+    const body = ["GET", "HEAD"].includes(ctx.req.method!) ? undefined : await ctx.bytes();
+    const query = ctx.path.includes("?") ? ctx.path.slice(ctx.path.indexOf("?")) : "";
+    const answer = await gone(() => machines.request(lane.machine, ctx.req.method!, path + query, body && { body, type: ctx.req.headers["content-type"] }));
+    const to = answer.location && (answer.location.startsWith("/") && !answer.location.startsWith("//") ? at + answer.location.slice(1) : /^[\w.-]+(\/|$)/.test(answer.location) ? answer.location : undefined);
+    ctx.res.writeHead(answer.status, { "content-type": answer.type, "cache-control": "no-store", ...(to ? { location: to } : {}) }).end(answer.body);
+  }, true);
+
+  return { server, db, tasks };
 }

@@ -10,6 +10,8 @@ export interface Config {
   secret: string;
   dataDir: string;
   sandbar?: { url: string; key?: string; template: string };
+  /** The image of a machine, for containers on this computer in place of machines */
+  image: string;
   /** The AI the host pays for. Everybody else brings a key. */
   hostAi?: { provider: string; key?: string; baseUrl?: string; model: string };
   accessCode?: string;
@@ -27,12 +29,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   if (!local && !env.PUBLIC_URL) throw new Error("Set PUBLIC_URL, the address people use");
   if (!local && (env.APP_SECRET ?? "").length < 32) throw new Error("Set APP_SECRET to at least 32 characters");
   const url = trimmed(env.SANDBAR_URL);
-  if (!local && !url) throw new Error("Set SANDBAR_URL: without it, apps would run in this process");
+  if (!local && !url) throw new Error("Set SANDBAR_URL: containers are for this computer alone");
   const model = env.HOST_AI_MODEL;
   const hostAi = env.HOST_AI_PROVIDER
     ? { provider: env.HOST_AI_PROVIDER, key: env.HOST_AI_KEY || undefined, baseUrl: trimmed(env.HOST_AI_URL), model: model || "claude-opus-5-6" }
     : undefined;
-  if (!local && hostAi && !env.ACCESS_CODE) throw new Error("Set ACCESS_CODE: without it, anybody spends the host's AI budget");
+  if (!local && !env.ACCESS_CODE) throw new Error("Set ACCESS_CODE: whoever is let in gets Linux machines with internet access");
   if (!local && hostAi?.provider === "claude-cli") throw new Error("claude-cli is for this machine alone");
   return {
     host,
@@ -42,11 +44,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     secret: env.APP_SECRET || "only-for-this-machine-only-for-this-machine",
     dataDir: env.DATA_DIR || "data",
     sandbar: url ? { url, key: env.SANDBAR_API_KEY || undefined, template: env.SANDBAR_TEMPLATE || "three-wishes" } : undefined,
+    image: env.MACHINE_IMAGE || "three-wishes-machine",
     hostAi,
     accessCode: env.ACCESS_CODE || undefined,
-    perVisitor: number(env.WISHES_PER_VISITOR, 8),
-    perDay: number(env.WISHES_PER_DAY, 40),
-    atOnce: number(env.WISHES_AT_ONCE, 3),
+    perVisitor: number(env.TURNS_PER_VISITOR, 40),
+    perDay: number(env.TURNS_PER_DAY, 200),
+    atOnce: number(env.TASKS_AT_ONCE, 4),
     keepAwake: env.KEEP_AWAKE === "yes",
   };
 }

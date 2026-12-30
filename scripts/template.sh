@@ -10,4 +10,4 @@ bin=$(cd "$1" && pwd)
 image=templates/three-wishes:$(cat "$here"/machine/{*.mjs,package-lock.json,Dockerfile} | sha256sum | cut -c1-12)
 docker build -q -t "localhost:5000/$image" "$here/machine"
 docker push -q "localhost:5000/$image"
-"$bin/sandbard" template three-wishes "$SANDBAR_REGISTRY/$image" --cpus 1 --memory-mb 512 --ready-port 8000 -- node /app/server.mjs
+"$bin/sandbard" template three-wishes "$SANDBAR_REGISTRY/$image" --cpus 2 --memory-mb 1536 --ready-port 8000 -- node /app/server.mjs

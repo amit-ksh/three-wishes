@@ -54,12 +54,12 @@ export interface Sent {
 }
 
 /** Follows no redirect: that would take the key along. */
-export function send(url: URL, { method = "GET", headers = {}, body, local = false, timeoutMs = 300_000 }: { method?: string; headers?: Record<string, string>; body?: string; local?: boolean; timeoutMs?: number } = {}): Promise<Sent> {
+export function send(url: URL, { method = "GET", headers = {}, body, local = false, timeoutMs = 300_000, signal }: { method?: string; headers?: Record<string, string>; body?: string; local?: boolean; timeoutMs?: number; signal?: AbortSignal } = {}): Promise<Sent> {
   const near = local && ["localhost", "127.0.0.1"].includes(url.hostname);
   return new Promise((resolve, reject) => {
     const request = (url.protocol === "https:" ? https : http).request(
       url,
-      { method, headers, agent: false, signal: AbortSignal.timeout(timeoutMs), ...(near ? {} : { lookup: publicLookup }) },
+      { method, headers, agent: false, signal: AbortSignal.any([AbortSignal.timeout(timeoutMs), ...(signal ? [signal] : [])]), ...(near ? {} : { lookup: publicLookup }) },
       (response) => {
         const chunks: Buffer[] = [];
         let size = 0;

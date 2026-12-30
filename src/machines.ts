@@ -1,21 +1,26 @@
-// Where the small apps run: virtax microVMs behind sandbar, or for development a stand-in in this process.
-import vm from "node:vm";
-import { createRuntime } from "../machine/runtime.mjs";
+// Where the work is done: virtax microVMs behind sandbar, or for development containers on this computer.
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 
 export interface Answer {
   status: number;
   type: string;
-  body: string;
+  body: Buffer;
+  location?: string;
+}
+export interface Asked {
+  body?: string | Buffer;
+  type?: string;
 }
 
 export interface Machines {
-  /** Real machines, or the stand-in */
+  /** Machines, whose forks go on where they were, or containers, whose forks have the files alone */
   real: boolean;
   create(): Promise<string>;
   /** Running copies, each with the memory the first one has now */
   fork(id: string, count: number): Promise<string[]>;
   /** One request to the program in the machine. A machine that sleeps wakes for it. */
-  request(id: string, method: string, path: string, body?: string): Promise<Answer>;
+  request(id: string, method: string, path: string, asked?: Asked): Promise<Answer>;
   sleep(id: string): Promise<void>;
   remove(id: string): Promise<void>;
 }
@@ -25,6 +30,19 @@ export class MachineGone extends Error {}
 const PORT = 8000;
 /** Seconds a machine runs before it is put to sleep. The next request wakes it. */
 const AWAKE = 600;
+
+const INSIDE = ["10.0.0.0/8", "100.64.0.0/10", "169.254.0.0/16", "172.16.0.0/12", "192.168.0.0/16"];
+
+async function ask(fetchImpl: typeof fetch, url: string, method: string, { body, type }: Asked, headers: Record<string, string>): Promise<Answer> {
+  const answer = await fetchImpl(url, {
+    method,
+    headers: { ...headers, ...(body === undefined ? {} : { "content-type": type ?? "application/json" }) },
+    body: body as BodyInit | undefined,
+    redirect: "manual",
+    signal: AbortSignal.timeout(60_000),
+  });
+  return { status: answer.status, type: answer.headers.get("content-type") ?? "text/plain", body: Buffer.from(await answer.arrayBuffer()), location: answer.headers.get("location") ?? undefined };
+}
 
 /** E2B's API, as sandbar serves it. On a Sprite `url` is a connector's gateway, which adds the key. */
 export function sandbar({ url, key, template }: { url: string; key?: string; template: string }, fetchImpl: typeof fetch = fetch): Machines {
@@ -54,8 +72,8 @@ export function sandbar({ url, key, template }: { url: string; key?: string; tem
         timeout: AWAKE,
         autoPause: true,
         autoResume: { enabled: true },
-        // What an AI wrote has no business on the internet.
-        allow_internet_access: false,
+        // The internet, and not the network that the server itself is in.
+        network: { denyOut: INSIDE },
         metadata: { app: "three-wishes" },
       });
       return made.sandboxID;
@@ -71,17 +89,10 @@ export function sandbar({ url, key, template }: { url: string; key?: string; tem
       }
       return made;
     },
-    async request(id, method, path, body) {
-      const answer = await fetchImpl(url + path, {
-        method,
-        headers: { ...(key ? { "x-api-key": key } : {}), "e2b-sandbox-id": id, "e2b-sandbox-port": String(PORT), ...(body === undefined ? {} : { "content-type": "application/json" }) },
-        body,
-        redirect: "manual",
-        signal: AbortSignal.timeout(60_000),
-      });
-      const text = await answer.text();
-      if (answer.status === 502 && text.includes("The sandbox was not found")) throw new MachineGone(id);
-      return { status: answer.status, type: answer.headers.get("content-type") ?? "text/plain", body: text };
+    async request(id, method, path, asked = {}) {
+      const answer = await ask(fetchImpl, url + path, method, asked, { ...(key ? { "x-api-key": key } : {}), "e2b-sandbox-id": id, "e2b-sandbox-port": String(PORT) });
+      if (answer.status === 502 && answer.body.includes("The sandbox was not found")) throw new MachineGone(id);
+      return answer;
     },
     async sleep(id) {
       await api("POST", `/sandboxes/${id}/pause`, { memory: true });
@@ -94,40 +105,48 @@ export function sandbar({ url, key, template }: { url: string; key?: string; tem
   };
 }
 
-/** Scripts are read and not run: this process is not a machine to throw away. */
-function readable(html: string): string[] {
-  const problems: string[] = [];
-  for (const [, attributes, code] of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)) {
-    if (/type\s*=\s*["']?(module|application\/json|text\/template)/i.test(attributes)) continue;
-    try {
-      new vm.Script(code);
-    } catch (error) {
-      problems.push(`A script cannot be read: ${(error as Error).message}`);
+const LABEL = "three-wishes";
+
+/** Containers on this computer, to develop with. A fork of one has its files and nothing that ran in it. */
+export function containers(image: string): Machines {
+  const exec = promisify(execFile);
+  const docker = async (...args: string[]) => (await exec("docker", args, { windowsHide: true, timeout: 110_000 })).stdout.trim();
+  const ports = new Map<string, string>();
+  async function start(from: string) {
+    const id = await docker("run", "-d", "--label", LABEL, "--memory", "1500m", "--pids-limit", "512", "-p", "127.0.0.1::8000", from, "node", "/app/server.mjs");
+    for (let tries = 0; ; tries++) {
+      try {
+        await at(id, "GET", "/-agent-/health");
+        return id;
+      } catch (error) {
+        if (tries > 60) throw error;
+        await new Promise((resolve) => setTimeout(resolve, 150));
+      }
     }
   }
-  return problems;
-}
-
-/** No machines at all: the same program, in this process, forgotten when it ends. */
-export function standIn(): Machines {
-  const all = new Map<string, ReturnType<typeof createRuntime>>();
-  let count = 0;
-  const start = (state: { html?: string; data?: unknown }) => {
-    const id = `stand-in-${++count}`;
-    all.set(id, createRuntime({ ...structuredClone(state), check: async (now: { html: string }) => readable(now.html) }));
-    return id;
-  };
-  const of = (id: string) => {
-    const found = all.get(id);
-    if (!found) throw new MachineGone(id);
-    return found;
-  };
+  async function at(id: string, method: string, path: string, asked: Asked = {}) {
+    let port = ports.get(id);
+    if (!port) {
+      port = await docker("port", id, "8000/tcp").then((text) => text.split(":").at(-1)!, () => undefined);
+      if (!port) throw new MachineGone(id);
+      ports.set(id, port);
+    }
+    return ask(fetch, `http://127.0.0.1:${port}${path}`, method, asked, {});
+  }
   return {
     real: false,
-    create: async () => start({}),
-    fork: async (id, count) => Array.from({ length: count }, () => start(of(id).state)),
-    request: async (id, method, path, body) => of(id).handle(method, path, body),
+    create: () => start(image),
+    async fork(id, count) {
+      const copy = await docker("commit", id);
+      return Promise.all(Array.from({ length: count }, () => start(copy)));
+    },
+    request: at,
     sleep: async () => {},
-    remove: async (id) => void all.delete(id),
+    async remove(id) {
+      ports.delete(id);
+      await docker("rm", "-f", id).catch(() => {});
+      // The images of forks, once no container is made from them. A commit takes the label along.
+      await docker("image", "prune", "-f", "--filter", `label=${LABEL}`).catch(() => {});
+    },
   };
 }

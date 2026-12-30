@@ -1,4 +1,4 @@
-// The AI a visitor connected, or the host's. All of them do one thing here: answer a prompt with text.
+// The AI a visitor connected, or the host's: one answer to one prompt, or a talk in which it uses tools.
 import Anthropic from "@anthropic-ai/sdk";
 import { spawn } from "node:child_process";
 import os from "node:os";
@@ -9,8 +9,46 @@ export interface Ask {
   prompt: string;
   /** Asks for JSON of this shape, where the provider can hold the answer to it */
   schema?: { [name: string]: unknown };
+  signal?: AbortSignal;
 }
-export type Ai = (ask: Ask) => Promise<string>;
+
+export interface Tool {
+  name: string;
+  description: string;
+  parameters: { type: "object"; properties: Record<string, unknown>; required: string[]; additionalProperties: false };
+}
+export interface Call {
+  id: string;
+  name: string;
+  /** Undefined when what the model wrote is not JSON */
+  input?: Record<string, unknown>;
+}
+export interface Result {
+  id: string;
+  ok: boolean;
+  output: string;
+}
+/** What was said before, as any provider can be told it */
+export type Said = { kind: "user"; text: string } | { kind: "say"; text: string } | { kind: "tool"; id: string; name: string; input: Record<string, unknown>; ok: boolean; output: string };
+export interface Reply {
+  text: string;
+  calls: Call[];
+  /** What the provider looked up on the web by itself */
+  searches: string[];
+}
+/** Goes on with the results of the calls before. A talk is over when a reply calls nothing. */
+export type Talk = (results: Result[]) => Promise<Reply>;
+export interface TalkWith {
+  system: string;
+  said: Said[];
+  tools: Tool[];
+  signal: AbortSignal;
+}
+
+export interface Ai {
+  ask(ask: Ask): Promise<string>;
+  talk(about: TalkWith): Talk;
+}
 
 export interface AiChoice {
   provider: string;
@@ -56,31 +94,108 @@ function claude(choice: AiChoice): Ai {
   const five = /^claude-(opus|sonnet|haiku|fable)-5/.test(model);
   // A request that a safety check declines is given to another model.
   const fallback = /^claude-(opus-5|sonnet-5-[56]|fable-5)/.test(model);
-  return async ({ system, prompt, schema }) => {
+  async function told<T>(job: () => Promise<T>): Promise<T> {
     try {
-      const message = await client.beta.messages
-        .stream({
-          model,
-          max_tokens: 64_000,
-          system,
-          messages: [{ role: "user", content: prompt }],
-          ...(fallback ? { betas: ["server-side-fallback-2026-07-01" as const], fallbacks: "default" as const } : {}),
-          ...(five ? { output_config: { effort: "medium" as const, ...(schema ? { format: { type: "json_schema" as const, schema } } : {}) } } : {}),
-        })
-        .finalMessage();
-      if (message.stop_reason === "refusal") throw new AiProblem("Claude declined this wish. Try saying it another way");
-      if (message.stop_reason !== "end_turn") throw new AiProblem(`Claude stopped early (${message.stop_reason})`);
-      const from = message.content.map((block) => block.type).lastIndexOf("fallback");
-      console.log(`ai=${message.model} input=${message.usage.input_tokens} output=${message.usage.output_tokens}`);
-      return message.content.slice(from + 1).map((block) => (block.type === "text" ? block.text : "")).join("");
+      return await job();
     } catch (error) {
+      if (error instanceof Anthropic.APIUserAbortError) throw error;
       if (error instanceof Anthropic.APIError) {
         console.error(`anthropic: ${error.status} ${error.name}`);
         throw problem("anthropic", error.status);
       }
       throw error;
     }
+  }
+  const usual = {
+    model,
+    max_tokens: 64_000,
+    ...(fallback ? { betas: ["server-side-fallback-2026-07-01" as const], fallbacks: "default" as const } : {}),
   };
+  const stopped = (message: Anthropic.Beta.BetaMessage) => {
+    console.log(`ai=${message.model} input=${message.usage.input_tokens} cached=${message.usage.cache_read_input_tokens} output=${message.usage.output_tokens}`);
+    if (message.stop_reason === "refusal") throw new AiProblem("Claude declined this. Try saying it another way");
+    if (message.stop_reason === "max_tokens") throw new AiProblem("Claude ran out of room in one answer. Ask for it in smaller parts");
+  };
+  const ask: Ai["ask"] = ({ system, prompt, schema, signal }) =>
+    told(async () => {
+      const message = await client.beta.messages
+        .stream({
+          ...usual,
+          system,
+          messages: [{ role: "user", content: prompt }],
+          ...(five ? { output_config: { effort: "low" as const, ...(schema ? { format: { type: "json_schema" as const, schema } } : {}) } } : {}),
+        }, { signal })
+        .finalMessage();
+      stopped(message);
+      return afterFallback(message.content).map((block) => (block.type === "text" ? block.text : "")).join("");
+    });
+
+  const talk: Ai["talk"] = ({ system, said, tools, signal }) => {
+    const messages = claudeHistory(said);
+    let container: string | undefined;
+    const searches = !/^claude-(3|haiku-4|sonnet-4-5|opus-4-[015])/.test(model);
+    const given: Anthropic.Beta.BetaToolUnion[] = [
+      ...tools.map((tool) => ({ name: tool.name, description: tool.description, input_schema: tool.parameters })),
+      ...(searches ? [{ type: "web_search_20260318" as const, name: "web_search" as const, max_uses: 8 }] : []),
+    ];
+    return (results) =>
+      told(async () => {
+        if (results.length) {
+          messages.push({ role: "user", content: results.map((one) => ({ type: "tool_result" as const, tool_use_id: one.id, content: one.output || "(no output)", is_error: !one.ok })) });
+        }
+        const reply: Reply = { text: "", calls: [], searches: [] };
+        // A long search is handed back half way, to be sent again as it is.
+        for (let part = 0; part < 6; part++) {
+          const message = await client.beta.messages
+            .stream({
+              ...usual,
+              system,
+              tools: given,
+              messages,
+              cache_control: { type: "ephemeral" },
+              ...(container ? { container } : {}),
+              ...(five ? { output_config: { effort: "medium" as const } } : {}),
+            }, { signal })
+            .finalMessage();
+          stopped(message);
+          container = message.container?.id ?? container;
+          const content = afterFallback(message.content);
+          // What the model that declined thought and called is not the other one's.
+          const kept = message.content.filter((block, index) => index >= message.content.length - content.length || (block.type !== "thinking" && block.type !== "redacted_thinking" && block.type !== "tool_use"));
+          messages.push({ role: "assistant", content: kept as Anthropic.Beta.BetaContentBlockParam[] });
+          for (const block of content) {
+            if (block.type === "text") reply.text += block.text;
+            else if (block.type === "server_tool_use" && block.name === "web_search") reply.searches.push(String((block.input as { query?: unknown }).query ?? ""));
+            else if (block.type === "tool_use" && message.stop_reason === "tool_use") reply.calls.push({ id: block.id, name: block.name, input: block.input as Record<string, unknown> });
+          }
+          if (message.stop_reason !== "pause_turn") break;
+        }
+        return reply;
+      });
+  };
+  return { ask, talk };
+}
+
+function afterFallback(content: Anthropic.Beta.BetaContentBlock[]) {
+  return content.slice(content.map((block) => block.type).lastIndexOf("fallback") + 1);
+}
+
+function claudeHistory(said: Said[]): Anthropic.Beta.BetaMessageParam[] {
+  const messages: { role: "user" | "assistant"; content: Anthropic.Beta.BetaContentBlockParam[] }[] = [];
+  const add = (role: "user" | "assistant", block: Anthropic.Beta.BetaContentBlockParam) => {
+    const last = messages.at(-1);
+    if (last?.role === role) last.content.push(block);
+    else messages.push({ role, content: [block] });
+  };
+  for (const one of said) {
+    if (one.kind === "user") add("user", { type: "text", text: one.text });
+    else if (one.kind === "say") add("assistant", { type: "text", text: one.text });
+    else {
+      add("assistant", { type: "tool_use", id: one.id, name: one.name, input: one.input });
+      add("user", { type: "tool_result", tool_use_id: one.id, content: one.output || "(no output)", is_error: !one.ok });
+    }
+  }
+  return messages;
 }
 
 function base(choice: AiChoice, local: boolean): string {
@@ -89,15 +204,15 @@ function base(choice: AiChoice, local: boolean): string {
   return parseBaseUrl(given, local).href.replace(/\/+$/, "");
 }
 
-async function call(choice: AiChoice, local: boolean, path: string, body?: unknown): Promise<any> {
+async function call(choice: AiChoice, local: boolean, path: string, body?: unknown, signal?: AbortSignal): Promise<any> {
   const headers: Record<string, string> = { accept: "application/json" };
   if (choice.key) headers.authorization = `Bearer ${choice.key}`;
   if (body) headers["content-type"] = "application/json";
   let answer;
   try {
-    answer = await send(new URL(base(choice, local) + path), { method: body ? "POST" : "GET", headers, body: body ? JSON.stringify(body) : undefined, local, timeoutMs: body ? 480_000 : 20_000 });
+    answer = await send(new URL(base(choice, local) + path), { method: body ? "POST" : "GET", headers, body: body ? JSON.stringify(body) : undefined, local, signal, timeoutMs: body ? 480_000 : 20_000 });
   } catch (error) {
-    if (error instanceof AiProblem) throw error;
+    if (error instanceof AiProblem || signal?.aborted) throw error;
     if (error instanceof BlockedUrl) throw new AiProblem(error.message);
     console.error(`${choice.provider}: ${(error as Error).message}`);
     throw problem(choice.provider, undefined);
@@ -116,47 +231,115 @@ async function call(choice: AiChoice, local: boolean, path: string, body?: unkno
 function compatible(choice: AiChoice, local: boolean): Ai {
   // OpenAI's newer models refuse the old name, and many others know only that one.
   const limit = choice.provider === "openai" ? { max_completion_tokens: 32_000 } : { max_tokens: 32_000 };
-  return async ({ system, prompt }) => {
-    const body = { model: choice.model, ...limit, messages: [{ role: "system", content: system }, { role: "user", content: prompt }] };
+  async function complete(messages: unknown[], signal?: AbortSignal, tools?: Tool[]): Promise<any> {
+    const body = {
+      model: choice.model,
+      ...limit,
+      messages,
+      ...(tools ? { tools: tools.map(({ name, description, parameters }) => ({ type: "function", function: { name, description, parameters } })) } : {}),
+    };
     let answer: any;
     try {
-      answer = await call(choice, local, "/chat/completions", body);
+      answer = await call(choice, local, "/chat/completions", body, signal);
     } catch (error) {
       if (!(error as { retry?: boolean }).retry) throw error;
       await new Promise((resolve) => setTimeout(resolve, 3_000));
-      answer = await call(choice, local, "/chat/completions", body);
+      answer = await call(choice, local, "/chat/completions", body, signal);
     }
     const first = answer.choices?.[0];
-    const text = first?.message?.content;
-    if (first?.finish_reason === "length") throw new AiProblem("The AI ran out of room before it was done. Try a smaller wish or another model");
-    if (typeof text !== "string" || !text) throw new AiProblem("The AI answered with nothing. Try another model");
+    if (first?.finish_reason === "length") throw new AiProblem("The AI ran out of room in one answer. Ask for it in smaller parts, or use another model");
+    if (!first?.message) throw new AiProblem("The AI answered with nothing. Try another model");
     console.log(`ai=${choice.provider} input=${answer.usage?.prompt_tokens} output=${answer.usage?.completion_tokens}`);
-    return text;
+    return first.message;
+  }
+  return {
+    async ask({ system, prompt, signal }) {
+      const { content } = await complete([{ role: "system", content: system }, { role: "user", content: prompt }], signal);
+      if (typeof content !== "string" || !content) throw new AiProblem("The AI answered with nothing. Try another model");
+      return content;
+    },
+    talk({ system, said, tools, signal }) {
+      const messages: unknown[] = [{ role: "system", content: system }];
+      for (const one of said) {
+        if (one.kind === "user") messages.push({ role: "user", content: one.text });
+        else if (one.kind === "say") messages.push({ role: "assistant", content: one.text });
+        else {
+          messages.push({ role: "assistant", content: null, tool_calls: [{ id: one.id, type: "function", function: { name: one.name, arguments: JSON.stringify(one.input) } }] });
+          messages.push({ role: "tool", tool_call_id: one.id, content: one.output || "(no output)" });
+        }
+      }
+      return async (results) => {
+        for (const one of results) messages.push({ role: "tool", tool_call_id: one.id, content: (one.ok ? "" : "This failed.\n") + (one.output || "(no output)") });
+        const message = await complete(messages, signal, tools);
+        // As it came: some providers want what they put into it back.
+        messages.push(message);
+        const calls = (message.tool_calls ?? []).map((one: any, index: number): Call => {
+          // Some give no id, or one that another provider would not take later.
+          one.id = String(one.id || `call_${messages.length}_${index}`).replace(/[^\w-]/g, "_");
+          let input;
+          try {
+            input = JSON.parse(one.function.arguments || "{}");
+          } catch {
+            // Told to the model as the call's result.
+          }
+          return { id: one.id, name: String(one.function?.name), input: input && typeof input === "object" ? input : undefined };
+        });
+        return { text: typeof message.content === "string" ? message.content : "", calls, searches: [] };
+      };
+    },
   };
 }
 
-/** For development: the Claude Code that is signed in on this machine, with every tool off. */
+/** For development: the Claude Code that is signed in on this computer. It has no tools of its own: it says which of ours to use. */
 function cli(model: string): Ai {
-  return ({ system, prompt }) =>
-    new Promise((resolve, reject) => {
-      const args = ["-p", "--output-format", "json", "--model", model, "--tools", "", "--strict-mcp-config", "--safe-mode", "--no-session-persistence", "--system-prompt", system];
-      const child = spawn("claude", args, { cwd: os.tmpdir(), stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+  const once = (system: string, prompt: string, schema?: object, signal?: AbortSignal) =>
+    new Promise<any>((resolve, reject) => {
+      const args = ["-p", "--output-format", "json", "--model", model, "--tools", "", "--strict-mcp-config", "--safe-mode", "--no-session-persistence", "--system-prompt", system, ...(schema ? ["--json-schema", JSON.stringify(schema)] : [])];
+      const child = spawn("claude", args, { cwd: os.tmpdir(), stdio: ["pipe", "pipe", "pipe"], windowsHide: true, signal, timeout: 480_000 });
       let out = "";
-      const timer = setTimeout(() => child.kill(), 480_000);
       child.stdout.on("data", (chunk) => (out += chunk));
       child.on("error", reject);
       child.on("close", (code) => {
-        clearTimeout(timer);
         try {
           const result = JSON.parse(out);
-          if (result.is_error || typeof result.result !== "string") throw new Error();
-          resolve(result.result);
+          if (result.is_error) throw new Error();
+          resolve(schema ? result.structured_output : result.result);
         } catch {
           reject(new AiProblem(`The claude command failed (${code})`));
         }
       });
       child.stdin.end(prompt);
     });
+  const reply = {
+    type: "object",
+    additionalProperties: false,
+    required: ["say", "calls"],
+    properties: { say: { type: "string" }, calls: { type: "array", items: { type: "object", additionalProperties: false, required: ["name", "input_json"], properties: { name: { type: "string" }, input_json: { type: "string" } } } } },
+  };
+  return {
+    ask: ({ system, prompt, signal }) => once(system, prompt, undefined, signal),
+    talk({ system, said, tools, signal }) {
+      const lines = said.map((one) => JSON.stringify(one));
+      let count = 0;
+      const how = `${system}\n\nYou use tools by answering with "calls": each has the tool's "name" and its input as JSON text in "input_json". Their results come with the next message. "say" is what the person reads. With no calls, your turn is over.\n\nThe tools:\n${JSON.stringify(tools)}`;
+      return async (results) => {
+        lines.push(...results.map((one) => JSON.stringify({ kind: "result", ...one })));
+        const answer = await once(how, `What was said and done so far, one JSON object a line:\n${lines.join("\n")}\n\nGo on.`, reply, signal);
+        const calls: Call[] = answer.calls.map((one: { name: string; input_json: string }) => {
+          let input;
+          try {
+            input = JSON.parse(one.input_json);
+          } catch {
+            // As above
+          }
+          return { id: `call-${Date.now()}-${++count}`, name: one.name, input };
+        });
+        if (answer.say) lines.push(JSON.stringify({ kind: "say", text: answer.say }));
+        lines.push(...calls.map((one) => JSON.stringify({ kind: "call", ...one })));
+        return { text: answer.say, calls, searches: [] };
+      };
+    },
+  };
 }
 
 export function connect(choice: AiChoice, local: boolean): Ai {

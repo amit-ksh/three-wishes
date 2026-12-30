@@ -5,19 +5,19 @@ let timer;
 /** Counts up with every page, so that an answer for one that was left is dropped */
 let visit = 0;
 
+const some = (children) => children.flat(3).filter((child) => child !== null && child !== undefined && child !== false && child !== "");
+const fill = (node, ...children) => (node.replaceChildren(...some(children)), node);
 function el(tag, props = {}, ...children) {
   const made = document.createElement(tag);
   for (const [key, value] of Object.entries(props)) {
+    if (value === undefined) continue;
     if (key.startsWith("on")) made.addEventListener(key.slice(2), value);
-    else if (key in made && key !== "list") made[key] = value;
+    else if (key in made) made[key] = value;
     else made.setAttribute(key, value);
   }
-  made.append(...children.flat().filter((child) => child !== null && child !== undefined && child !== false));
+  made.append(...some(children));
   return made;
 }
-
-/** `replaceChildren`, for lists that have holes in them */
-const fill = (node, ...children) => node.replaceChildren(...children.flat().filter((child) => child !== null && child !== undefined && child !== false && child !== ""));
 
 async function api(method, path, body) {
   let answer;
@@ -35,8 +35,13 @@ async function whoAmI() {
   me = await api("GET", "me");
   $("ai-button").textContent = me.ai ? `AI: ${me.ai.model}` : me.host ? "AI: included" : "Connect your AI";
   $("stand-in").hidden = me.real;
+  rail();
 }
-const hasAi = () => Boolean(me.ai || me.host);
+function rail() {
+  const now = location.hash.slice(2);
+  fill($("tasks"), me.tasks.map((task) => el("li", {}, el("a", { href: `#/${task.id}`, title: task.title, "aria-current": task.id === now ? "page" : undefined }, task.title))));
+}
+const ready = () => !me.code && Boolean(me.ai || me.host);
 
 /** Runs what a button does once at a time, and says beside it when that fails */
 const doing = (button, error, job) => async (event) => {
@@ -47,223 +52,349 @@ const doing = (button, error, job) => async (event) => {
     await job();
   } catch (problem) {
     error.textContent = problem.message;
-    if (problem.status === 402) openAi();
+    if (problem.status === 402 || problem.status === 403) await whoAmI().then(() => openAi(), () => {});
   } finally {
     button.disabled = false;
   }
 };
 
+/** Where a message is written: its text, its files, and whether to try it three ways */
+function composer({ button, placeholder, draft, send }) {
+  let files = [];
+  const text = el("textarea", { rows: 1, maxLength: 20000, placeholder, value: sessionStorage.getItem(draft) ?? "", "aria-label": placeholder, oninput: () => sessionStorage.setItem(draft, text.value) });
+  const error = el("p", { className: "error", role: "alert" });
+  const attached = el("span", { className: "attached soft" });
+  const pick = el("input", { type: "file", multiple: true, hidden: true, onchange: () => add(pick.files) });
+  const three = el("input", { type: "checkbox" });
+  const submit = el("button", { className: "main push" }, button);
+  async function add(list) {
+    error.textContent = "";
+    const added = [...list];
+    if ([...files, ...added].reduce((sum, file) => sum + file.size, 0) > 10_000_000) return void (error.textContent = "Files can have 10 MB together");
+    files.push(...added);
+    fill(attached, files.length > 0 && [files.map((file) => file.name).join(", "), " ", el("button", { type: "button", className: "small", onclick: () => { files = []; fill(attached); } }, "Remove")]);
+    pick.value = "";
+  }
+  const base64 = (file) => new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result.slice(reader.result.indexOf(",") + 1));
+    reader.onerror = () => reject(new Error(`${file.name} could not be read`));
+    reader.readAsDataURL(file);
+  });
+  const go = doing(submit, error, async () => {
+    if (!text.value.trim()) return text.focus();
+    if (!ready()) return openAi(go);
+    await send({ text: text.value, three: three.checked, files: await Promise.all(files.map(async (file) => ({ name: file.name, base64: await base64(file) }))) });
+    text.value = "";
+    sessionStorage.removeItem(draft);
+    three.checked = false;
+    files = [];
+    fill(attached);
+  });
+  text.addEventListener("keydown", (event) => event.key === "Enter" && !event.shiftKey && !event.isComposing && matchMedia("(pointer: fine)").matches && go(event));
+  const root = el("form", { className: "composer", onsubmit: go, ondragover: (event) => event.preventDefault(), ondrop: (event) => { event.preventDefault(); add(event.dataTransfer.files); } },
+    text, attached,
+    el("div", { className: "row" }, el("button", { type: "button", className: "quiet", onclick: () => pick.click() }, "Add files"), pick,
+      el("label", { className: "three", title: "Three agents go about it in three ways, each on a copy of the machine. You keep one." }, three, "Try 3 ways"), submit));
+  return { root, error, text, submit, set: (value) => { text.value = value; sessionStorage.setItem(draft, value); text.focus(); } };
+}
+
 // Home
 
-const TRIES = ["Split bills with my three flatmates", "A packing list for five days in Goa", "Track my water and sleep, with streaks", "Plan this week's dinners and make the shopping list"];
+const STARTS = [
+  ["Make an app", "Build an app to split bills with my three flatmates, in rupees"],
+  ["Research", "Compare the cheapest ways to host a small Postgres database, with prices and links"],
+  ["Test a site", "Test https://example.com on a phone and a desktop screen. Report what is broken or confusing"],
+  ["Work through data", "Look through the spreadsheet I added, find what stands out, and show it in charts"],
+  ["Fix code", "Clone a public GitHub repository, run its tests, and explain what fails: "],
+  ["Write", "Write a two-page guide to moving to Bengaluru, with a checklist for the first week"],
+];
 
 function home() {
-  const text = el("textarea", { id: "text", rows: 3, maxLength: 1500, placeholder: "I need an app that…", value: sessionStorage.getItem("wish") ?? "", oninput: () => sessionStorage.setItem("wish", text.value) });
-  text.setAttribute("aria-label", "Your wish");
-  const error = el("p", { className: "error", role: "alert" });
-  const button = el("button", { className: "main" }, "Grant my wish");
-  const submit = doing(button, error, async () => {
-    if (!hasAi()) return openAi(submit);
-    const { id } = await api("POST", "wishes", { text: text.value });
-    sessionStorage.removeItem("wish");
-    location.hash = `#/${id}`;
+  const box = composer({
+    button: "Start", placeholder: "What should be done?", draft: "new",
+    send: async (message) => { const { id } = await api("POST", "tasks", message); location.hash = `#/${id}`; },
   });
-  text.addEventListener("keydown", (event) => event.key === "Enter" && (event.ctrlKey || event.metaKey) && submit(event));
-  main.replaceChildren(
-    el("div", { className: "home" },
-      el("section", { className: "wish" },
-        el("h1", {}, "Wish for an app"),
-        el("p", { className: "lead" }, "Say what you need. You get three that work. Keep the one you like."),
-        el("form", { onsubmit: submit }, text, el("div", { className: "row" }, el("span", { className: "soft" }, "Usually takes a few minutes"), button)),
-        error,
-        el("div", { className: "tries" }, TRIES.map((one) => el("button", { type: "button", onclick: () => { text.value = one; sessionStorage.setItem("wish", one); text.focus(); } }, one)))),
-      me.wishes.length > 0 && el("section", { className: "shelf" },
-        el("h2", {}, "Your apps"),
-        el("ul", {}, me.wishes.map((wish) => el("li", {}, el("a", { href: `#/${wish.id}` },
-          el("span", { className: "emoji" }, wish.emoji || "✨"),
-          el("strong", {}, wish.title || wish.text.slice(0, 40)),
-          el("span", { className: "soft" }, { granting: "Being made", choose: "Choose one of three", kept: "Ready to use", changing: "Being changed", failed: "Did not work out" }[wish.status]))))))),
-  );
+  fill(main, el("div", { className: "home" },
+    el("h1", {}, "What should be done?"),
+    el("p", { className: "lead" }, "You get an agent with a computer of its own. It builds, researches, tests and writes, and shows you the result."),
+    box.root, box.error,
+    el("div", { className: "starts" }, STARTS.map(([name, text]) => el("button", { type: "button", onclick: () => box.set(text) }, el("strong", {}, name), el("span", { className: "soft" }, text))))));
 }
 
-// One wish
+// What the agent writes, as text and never as HTML
 
-const STATES = { waiting: "Being planned", building: "Building", checking: "Testing it in its machine", fixing: "Mending a fault", failed: "This one did not work out" };
-const time = (ms) => (ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`);
-
-function steps(wish) {
-  return el("ul", { className: "steps", "aria-label": "What the agent did" }, wish.steps.map((step) => el("li", {}, step.text, step.ms !== undefined && [" in ", el("span", {}, time(step.ms))])));
+function inline(text) {
+  const parts = [];
+  let from = 0;
+  for (const found of text.matchAll(/`([^`]+)`|\*\*([^*]+)\*\*|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>)"']+[^\s<>)"'.,:;!?])/g)) {
+    parts.push(text.slice(from, found.index));
+    const [all, code, bold, name, link, plain] = found;
+    parts.push(code ? el("code", {}, code) : bold ? el("strong", {}, bold) : el("a", { href: link ?? plain, target: "_blank", rel: "noreferrer" }, name ?? plain));
+    from = found.index + all.length;
+  }
+  return [...parts, text.slice(from)];
 }
-
-const frame = (variant, title) => el("iframe", { src: variant.url, title, sandbox: "allow-scripts allow-forms allow-modals allow-downloads" });
-
-/** The frames stay where they are between two looks at the server: a frame that is moved loses what is typed in it. */
-const doors = new Map();
-
-function choose(wish, reload) {
-  let page = main.querySelector(".granting");
-  if (!page) {
-    doors.clear();
-    page = el("div", { className: "granting" }, el("div", { className: "stack head" }), el("div", { className: "doors" }), el("div", { className: "log" }));
-    main.replaceChildren(page);
-  }
-  const ready = wish.status === "choose";
-  const head = JSON.stringify([wish.title, wish.status, wish.error]);
-  if (page.dataset.head !== head) {
-    page.dataset.head = head;
-    fill(page.querySelector(".head"),
-      el("h1", {}, ready ? "Which one do you keep?" : wish.status === "failed" ? "This wish did not work out" : "Three are on their way"),
-      el("p", { className: "said" }, "“", wish.text, "”"),
-      ready && el("p", {}, "Try them. Each keeps what you put in."),
-      wish.error && el("p", { className: "error", role: "alert" }, wish.error),
-      wish.status === "failed" && el("div", { className: "row" }, el("button", { className: "main", type: "button", onclick: () => { sessionStorage.setItem("wish", wish.text); location.hash = "#/"; } }, "Try it again")));
-  }
-  page.querySelector(".log").replaceChildren(steps(wish));
-  const row = page.querySelector(".doors");
-  row.hidden = wish.status === "failed";
-  const shown = wish.variants.length ? wish.variants : [0, 1, 2].map((id) => ({ id, name: ["First", "Second", "Third"][id], idea: "", status: "waiting" }));
-  if (wish.variants.length && doors.has(0)) { doors.clear(); row.replaceChildren(); }
-  for (const variant of shown) {
-    let door = doors.get(variant.id);
-    if (!door) {
-      const state = el("p", { className: "state" });
-      const error = el("p", { className: "error", role: "alert" });
-      const keep = el("button", { className: "main", type: "button" }, "Keep this one");
-      const note = el("p", { className: "soft" });
-      keep.addEventListener("click", doing(keep, error, async () => { await api("POST", `wishes/${wish.id}/pick`, { variant: variant.id }); reload(); }));
-      const stage = el("div", { className: "stage" }, el("div", { className: "leaves" }, el("i"), el("i")), state);
-      door = { root: el("article", { className: "door" }, el("header", {}, el("h2", {}, variant.name), el("p", { className: "soft" }, variant.idea)), stage, el("footer", {}, note, keep, error)), state, keep, note, stage };
-      doors.set(variant.id, door);
-      row.append(door.root);
+function markdown(text) {
+  const blocks = [];
+  for (const [index, piece] of text.split(/^```.*$/m).entries()) {
+    if (index % 2) { blocks.push(el("pre", {}, piece.replace(/^\n|\n$/g, ""))); continue; }
+    for (const block of piece.split(/\n{2,}/)) {
+      let list;
+      let lines = [];
+      const flush = () => { if (lines.length) blocks.push(el("p", {}, lines.flatMap((line, at) => [at > 0 && el("br"), ...inline(line)]))); lines = []; };
+      for (const line of block.split("\n")) {
+        const item = /^\s*(?:([-*•])|\d+[.)])\s+(.*)/.exec(line);
+        const title = /^#{1,6}\s+(.*)/.exec(line);
+        if (item) { flush(); if (!list) blocks.push((list = el(item[1] ? "ul" : "ol"))); list.append(el("li", {}, inline(item[2]))); }
+        else if (title) { flush(); list = undefined; blocks.push(el("h3", {}, inline(title[1]))); }
+        else if (line.trim()) { list = undefined; lines.push(line); }
+      }
+      flush();
     }
-    const open = variant.status === "ready";
-    if (open && !door.frame) {
-      door.frame = frame(variant, variant.name);
-      door.stage.prepend(door.frame);
-    } else if (!open && door.frame) {
-      door.frame.remove();
-      door.frame = undefined;
-    }
-    door.root.classList.toggle("open", open);
-    door.state.textContent = STATES[variant.status] ?? "";
-    door.note.textContent = variant.note ?? "";
-    door.note.hidden = !variant.note;
-    door.keep.hidden = !(open && ready);
-    door.root.querySelector("footer").hidden = !variant.note && door.keep.hidden;
   }
+  return el("div", { className: "text" }, blocks);
 }
 
-function kept(wish, reload) {
-  const [app] = wish.variants;
-  const now = JSON.stringify([wish.status, app.id, app.status, wish.error, app.note]);
-  if (main.firstElementChild?.dataset.now === now) return;
-  // The app stays in place while only what stands beside it changes.
-  let page = main.querySelector(".kept");
-  if (!page || page.dataset.app !== app.id || app.status !== "ready") {
-    page = el("div", { className: "kept" }, el("div", { className: "frame" }, app.status === "ready" ? frame(app, wish.title) : el("p", { className: "loading" }, "Mending a fault…")), el("aside", { className: "side" }));
-    page.dataset.app = app.id;
-    main.replaceChildren(page);
+const time = (ms) => (ms < 1000 ? `${ms} ms` : ms < 60_000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.floor(ms / 60_000)} min ${Math.round((ms % 60_000) / 1000)} s`);
+const STEPS = {
+  run: (input) => [input.about || "Runs a command", `$ ${input.command}`],
+  read_file: (input) => [`Reads ${input.path}`],
+  write_file: (input) => [`Writes ${input.path}`, input.content],
+  edit_file: (input) => [`Changes ${input.path}`, `- ${input.find}\n+ ${input.put}`],
+  show: (input) => [`Shows ${input.title}`],
+  web_search: (input) => [`Searches the web: ${input.query}`],
+};
+function entry(one) {
+  if (one.kind === "user") return el("div", { className: "said" }, one.text);
+  if (one.kind === "say") return markdown(one.text);
+  if (one.kind === "note") return el("p", { className: "note" }, one.text);
+  const [name, detail] = (STEPS[one.name] ?? (() => [one.name]))(one.input ?? {});
+  const running = one.ms === -1;
+  const inside = [detail, one.name === "read_file" || one.name === "run" || !one.ok ? one.output : ""].filter(Boolean).join("\n\n");
+  return el("details", { className: `step${running ? " now" : one.ok ? "" : " bad"}` },
+    el("summary", {}, name, running ? " …" : one.ms >= 1000 && [" ", el("span", { className: "took" }, time(one.ms))]), inside && el("pre", {}, inside));
+}
+
+/** Keeps the list as it is and changes what changed, so that what is opened stays open */
+function drawLog(node, log, extra = () => null) {
+  node.drawn ??= [];
+  const low = node.scrollHeight - node.scrollTop - node.clientHeight < 80;
+  log.forEach((one, index) => {
+    const now = JSON.stringify([one, Boolean(extra(index))]);
+    if (node.drawn[index]?.now === now) return;
+    const wasOpen = node.drawn[index]?.node.querySelector?.("details")?.open;
+    const made = el("div", { style: "display: contents" }, entry(one), extra(index));
+    if (wasOpen && made.querySelector("details")) made.querySelector("details").open = true;
+    if (node.drawn[index]) node.drawn[index].node.replaceWith(made);
+    else node.append(made);
+    node.drawn[index] = { now, node: made };
+  });
+  for (const old of node.drawn.splice(log.length)) old.node.remove();
+  if (low) node.scrollTop = node.scrollHeight;
+}
+
+const frame = (lane) => el("iframe", { src: lane.url, title: lane.shown, sandbox: "allow-scripts allow-forms allow-modals allow-downloads allow-popups allow-popups-to-escape-sandbox" });
+/** Another one when the agent shows something, and when it is done: it may have changed what was shown */
+const frameKey = (lane) => `${lane.id} ${lane.log.filter((one) => one.name === "show" && one.ok && one.ms >= 0).length} ${lane.state === "working"}`;
+
+// A task in one machine
+
+let page;
+
+function onePage(task, look) {
+  const [lane] = task.lanes;
+  if (page?.kind !== "one" || page.task !== task.id) {
+    const box = composer({ button: "Send", placeholder: "What next?", draft: task.id, send: async (message) => { await api("POST", `tasks/${task.id}/say`, message); await look(); } });
+    const log = el("div", { className: "log", "aria-live": "off" });
+    const stop = el("button", { type: "button", className: "quiet" }, "Stop the agent");
+    stop.addEventListener("click", doing(stop, box.error, async () => { await api("POST", `tasks/${task.id}/stop`); await look(); }));
+    const state = el("span", { className: "soft", role: "status" });
+    const view = el("div", { className: "frame" });
+    const bar = el("div", { className: "bar" });
+    const result = el("section", { className: "result", "aria-label": "Result" }, bar, view);
+    const root = el("div", { className: "task" }, el("section", { className: "talk" }, log, el("div", { className: "foot" }, el("div", { className: "row" }, state, stop), box.error, box.root)), result);
+    page = { kind: "one", task: task.id, root, log, box, stop, state, view, bar, result, tab: "result" };
+    fill(main, root);
   }
-  page.dataset.now = now;
-  const working = wish.status === "changing";
-  const address = new URL(app.url, location.origin).href;
-  const error = el("p", { className: "error", role: "alert" }, wish.error);
-  const text = el("textarea", { rows: 3, maxLength: 1500, disabled: working, placeholder: "Add a dark mode, sort by date…" });
-  const change = el("button", { className: "main", disabled: working }, working ? "Changing it…" : "Change it");
-  const undo = el("button", { className: "quiet", type: "button", disabled: working }, "Undo last change");
-  const copy = el("button", { className: "quiet", type: "button" }, "Copy link");
-  const remove = el("button", { className: "quiet", type: "button", disabled: working }, "Delete app");
-  copy.addEventListener("click", doing(copy, error, async () => { await navigator.clipboard.writeText(address); copy.textContent = "Copied"; }));
-  undo.addEventListener("click", doing(undo, error, async () => { await api("POST", `wishes/${wish.id}/undo`); reload(); }));
+  const { log, box, stop, state, view, bar, result } = page;
+  let count = -1;
+  const before = new Map();
+  lane?.log.forEach((one, index) => one.kind === "user" && before.set(index, ++count));
+  drawLog(log, lane?.log ?? [], (index) => {
+    const saved = before.has(index) && !task.working && task.saved.find((one) => one.messages === before.get(index));
+    return saved && goBack(task, saved, look);
+  });
+  stop.hidden = !task.working;
+  state.textContent = task.working ? (lane?.log.length ? "The agent is at work" : "Starting a machine…") : "";
+  box.submit.disabled = task.working;
+  if (task.error) box.error.textContent = task.error;
+
+  const files = page.files ?? [];
+  const has = Boolean(lane?.url || files.length);
+  result.hidden = !has;
+  page.root.classList.toggle("alone", !has);
+  if (!lane) return;
+  const done = `${lane.id} ${lane.log.length} ${task.working}`;
+  if (page.listed !== done) {
+    page.listed = done;
+    api("GET", `tasks/${task.id}/files/${lane.id}`).then((found) => {
+      if (page?.task !== task.id || page.kind !== "one") return;
+      const same = JSON.stringify(found) === JSON.stringify(page.files);
+      page.files = found;
+      if (!same) { page.drawn = ""; onePage(task, look); }
+    }, () => {});
+  }
+  if (!has) return;
+  const tab = lane.url ? page.tab : "files";
+  const key = tab === "files" ? `files ${JSON.stringify(files)}` : frameKey(lane);
+  if (page.drawn === key) return;
+  page.drawn = key;
+  const turn = (name) => () => { page.tab = name; page.drawn = ""; onePage(task, look); };
+  fill(bar,
+    lane.url && el("button", { type: "button", "aria-pressed": String(tab === "result"), onclick: turn("result") }, lane.shown),
+    el("button", { type: "button", "aria-pressed": String(tab === "files"), onclick: turn("files") }, `Files (${files.length})`),
+    lane.url && tab === "result" && [
+      el("button", { type: "button", className: "push", onclick: () => { page.drawn = ""; onePage(task, look); } }, "Reload"),
+      el("a", { className: "button", href: lane.url, target: "_blank", rel: "noreferrer", title: "Anyone with this link can use what is shown" }, "Open"),
+    ]);
+  fill(view, tab === "result" ? frame(lane) : el("ul", { className: "files" }, files.map((file) => el("li", {}, el("a", { href: `/api/tasks/${task.id}/file/${lane.id}?path=${encodeURIComponent(file.path)}`, download: "" }, file.path, el("span", { className: "soft" }, file.size < 1000 ? `${file.size} B` : file.size < 1e6 ? `${(file.size / 1000).toFixed(1)} kB` : `${(file.size / 1e6).toFixed(1)} MB`))))));
+}
+
+function goBack(task, saved, look) {
+  const error = el("span", { className: "error" });
+  const button = el("button", { type: "button", className: "small", title: "The machine goes back too, with its files. What came after is deleted." }, "Go back to before this");
   let sure = false;
-  remove.addEventListener("click", doing(remove, error, async () => {
-    if (!sure) { sure = true; remove.textContent = "Delete it and its data?"; return; }
-    await api("DELETE", `wishes/${wish.id}`);
-    location.hash = "#/";
+  button.addEventListener("click", doing(button, error, async () => {
+    if (!sure) { sure = true; button.textContent = "Delete everything after this point?"; return; }
+    await api("POST", `tasks/${task.id}/back`, { to: saved.id });
+    page = undefined;
+    await look();
   }));
-  fill(page.querySelector(".side"),
-    el("div", { className: "stack" }, el("h1", { style: "font-size: 2.2rem" }, `${wish.emoji} ${wish.title}`), app.note && el("p", { className: "soft" }, app.note)),
-    el("div", { className: "stack" },
-      el("div", { className: "row" }, el("a", { className: "button", href: app.url, target: "_blank", rel: "noreferrer" }, "Open full screen"), copy),
-      el("p", { className: "soft" }, "Anyone with the link can use this app and see what is in it.")),
-    el("form", { className: "stack", onsubmit: doing(change, error, async () => {
-      if (!hasAi()) return openAi();
-      await api("POST", `wishes/${wish.id}/change`, { text: text.value });
-      reload();
-    }) }, el("label", {}, "What should be different?", text), change, working && el("p", { className: "soft", role: "status" }, "You can go on using it. The new version takes over what is in it when it is ready.")),
-    error,
-    el("div", { className: "row" }, wish.canUndo && undo, remove),
-    wish.canUndo && el("p", { className: "soft" }, "Undo goes back to the version before, with the data it had then."),
-    steps(wish));
+  return el("div", { className: "before" }, button, error);
 }
 
-async function wishPage(id) {
+// A task tried three ways
+
+function choose(task, look) {
+  if (page?.kind !== "three" || page.task !== task.id) {
+    const ask = task.lanes[0]?.log.findLast((one) => one.kind === "user")?.text ?? task.title;
+    page = { kind: "three", task: task.id, doors: new Map(), row: el("div", { className: "doors" }) };
+    const error = el("p", { className: "error", role: "alert" });
+    const last = task.saved.at(-1);
+    const back = el("button", { type: "button", className: "quiet" }, "Keep none, go back");
+    back.addEventListener("click", doing(back, error, async () => {
+      if (task.saved.length) await api("POST", `tasks/${task.id}/stop`);
+      for (let tries = 0; ; tries++) {
+        try { await api("POST", `tasks/${task.id}/back`, { to: last.id }); break; } catch (problem) { if (problem.status !== 409 || tries > 20) throw problem; await new Promise((resolve) => setTimeout(resolve, 300)); }
+      }
+      page = undefined;
+      await look();
+    }));
+    fill(main, el("div", { className: "choose" }, el("div", { className: "stack" }, el("h1", {}, "Which one do you keep?"), el("p", {}, "“", ask, "”"), last && el("div", {}, back), error), page.row));
+  }
+  for (const lane of task.lanes) {
+    let door = page.doors.get(lane.id);
+    if (!door) {
+      const error = el("p", { className: "error", role: "alert" });
+      const keep = el("button", { type: "button", className: "main" }, "Keep this one");
+      const stop = el("button", { type: "button", className: "quiet" }, "Stop");
+      const open = el("a", { className: "button", href: lane.url ?? "#", target: "_blank", rel: "noreferrer" }, "Open");
+      keep.addEventListener("click", doing(keep, error, async () => { await api("POST", `tasks/${task.id}/keep`, { lane: lane.id }); page = undefined; await look(); }));
+      stop.addEventListener("click", doing(stop, error, async () => { await api("POST", `tasks/${task.id}/stop`, { lane: lane.id }); }));
+      const stage = el("div", { className: "stage" });
+      const log = el("div", { className: "log" });
+      door = { keep, stop, open, stage, log };
+      page.doors.set(lane.id, door);
+      page.row.append(el("article", { className: "door" }, el("header", {}, el("h2", {}, lane.name), el("p", { className: "soft" }, lane.idea)), stage, log, el("footer", {}, keep, open, stop, error)));
+    }
+    const key = lane.url ? frameKey(lane) : lane.state;
+    if (door.drawn !== key) {
+      door.drawn = key;
+      fill(door.stage, lane.url ? frame(lane) : el("p", {}, { working: "At work. The result opens here.", ready: "Finished without anything to show. What it says is below.", failed: "This one did not work out." }[lane.state]));
+    }
+    const from = lane.log.findLastIndex((one) => one.kind === "user") + 1;
+    drawLog(door.log, lane.log.slice(from));
+    door.keep.hidden = lane.state === "working";
+    door.stop.hidden = lane.state !== "working";
+    door.open.hidden = !lane.url;
+    if (lane.url) door.open.href = lane.url;
+  }
+}
+
+let current;
+async function taskPage(id) {
   const here = ++visit;
-  clearTimeout(timer);
+  let seen;
+  page = undefined;
   const look = async () => {
     clearTimeout(timer);
-    let wait = 1200;
+    let wait = 900;
     try {
-      const wish = await api("GET", `wishes/${id}`);
+      const task = await api("GET", `tasks/${id}${seen && page ? `?seen=${seen}` : ""}`);
       if (here !== visit) return;
-      document.title = `${wish.title || "Your wish"} · Three Wishes`;
-      if (wish.variants.length === 1 && ["kept", "changing"].includes(wish.status)) kept(wish, look);
-      else choose(wish, look);
-      const still = wish.status !== "granting" && wish.status !== "changing" && wish.variants.every((variant) => ["ready", "failed"].includes(variant.status));
-      if (still) return;
+      if (!task.same) {
+        seen = task.revision;
+        document.title = `${task.title} · Three Wishes`;
+        if (task.status === "choose") choose(task, look);
+        else onePage(task, look);
+        current = { id, look, task };
+      }
+      if (!task.working) return;
     } catch (error) {
       if (here !== visit) return;
-      if (error.status) return main.replaceChildren(el("div", { className: "stack" }, el("h1", {}, "This wish is not here"), el("p", {}, "It belongs to another browser, or it was deleted."), el("p", {}, el("a", { href: "#/" }, "Make a wish"))));
-      wait = 4000;
+      if (error.status === 404) return fill(main, el("div", { className: "home" }, el("h1", {}, "This task is not here"), el("p", {}, "It belongs to another browser, or it was deleted."), el("a", { className: "button", href: "#/" }, "Start a new one")));
+      if (!error.status) wait = 4000;
+      else console.error(error);
     }
     timer = setTimeout(look, wait);
   };
-  current = { id, look };
   await look();
 }
-let current;
 
-// A small app that breaks says so. The agent mends each one once.
-const reported = new Map();
-addEventListener("message", async (event) => {
-  if (event.data?.type !== "three-wishes:broken" || !current) return;
-  const from = [...main.querySelectorAll("iframe")].find((one) => one.contentWindow === event.source);
-  const variant = from && new URL(from.src).pathname.split("/")[2];
-  // Refused while the agent is at work on the others, so it is told again when it happens again.
-  if (!variant || (reported.get(variant) ?? 0) >= 4) return;
-  reported.set(variant, (reported.get(variant) ?? 0) + 1);
-  const { fixing } = await api("POST", `wishes/${current.id}/broken`, { variant, message: String(event.data.message || "An error") }).catch(() => ({}));
-  if (!fixing) return;
-  reported.set(variant, 4);
-  current?.look();
+// A page that breaks says so, and the agent can be sent to look.
+addEventListener("message", (event) => {
+  const { type, message } = event.data ?? {};
+  if (type !== "three-wishes:broken" || page?.kind !== "one" || current?.task.working) return;
+  if (event.source !== page.view.querySelector("iframe")?.contentWindow || page.view.querySelector(".broke")) return;
+  const text = String(message).slice(0, 300);
+  page.view.append(el("div", { className: "broke", role: "status" }, el("span", {}, "The page reports an error: ", el("code", {}, text)),
+    el("button", { type: "button", className: "small", onclick: () => page.box.set(`The page reports this error in my browser. Find the cause and fix it: ${text}`) }, "Ask the agent to fix it")));
 });
 
 // The AI
 
 let models = false;
-let afterAi;
-
+let after;
 function openAi(then) {
-  afterAi = typeof then === "function" ? then : undefined;
-  $("ai-error").textContent = $("code-error").textContent = $("ai-key").value = "";
+  after = typeof then === "function" ? then : after;
+  for (const id of ["ai-error", "code-error"]) $(id).textContent = "";
+  $("ai-key").value = "";
   $("code-form").hidden = !me.code;
+  $("ai-form").hidden = me.code;
   $("ai-forget").hidden = !me.ai;
   if (me.ai) $("ai-provider").value = me.ai.provider;
   provider();
   if (!$("ai-dialog").open) $("ai-dialog").showModal();
 }
-
 function provider() {
   models = false;
   const chosen = me.providers.find((one) => one.id === $("ai-provider").value);
   $("ai-url-label").hidden = chosen.id !== "custom";
   $("ai-model-label").hidden = true;
   $("ai-submit").textContent = "Check key";
-  $("ai-keys").replaceChildren(...(chosen.keys ? [el("a", { href: chosen.keys, target: "_blank", rel: "noreferrer" }, `Get a key from ${chosen.name}`)] : []));
+  fill($("ai-keys"), chosen.keys && el("a", { href: chosen.keys, target: "_blank", rel: "noreferrer" }, `Get a key from ${chosen.name}`));
 }
-
+async function connected() {
+  await whoAmI();
+  if (!ready()) return openAi();
+  $("ai-dialog").close();
+  const then = after;
+  after = undefined;
+  then?.();
+}
 $("ai-button").addEventListener("click", () => me && openAi());
-$("ai-close").addEventListener("click", () => $("ai-dialog").close());
+for (const button of document.querySelectorAll(".closes")) button.addEventListener("click", () => { after = undefined; $("ai-dialog").close(); });
 $("ai-provider").addEventListener("change", provider);
 for (const id of ["ai-key", "ai-url"]) $(id).addEventListener("input", () => models && provider());
 $("ai-form").addEventListener("submit", doing($("ai-submit"), $("ai-error"), async () => {
@@ -271,7 +402,7 @@ $("ai-form").addEventListener("submit", doing($("ai-submit"), $("ai-error"), asy
   if (!models) {
     const found = await api("POST", "ai", choice);
     if (!found.models.length) throw new Error("The key works, but it has no models to use");
-    $("ai-model").replaceChildren(...found.models.map((id) => el("option", { value: id }, id)));
+    fill($("ai-model"), found.models.map((id) => el("option", { value: id }, id)));
     if (found.suggested) $("ai-model").value = found.suggested;
     $("ai-model-label").hidden = false;
     $("ai-submit").textContent = "Use this model";
@@ -283,32 +414,22 @@ $("ai-form").addEventListener("submit", doing($("ai-submit"), $("ai-error"), asy
   await connected();
 }));
 $("ai-forget").addEventListener("click", doing($("ai-forget"), $("ai-error"), async () => { await api("DELETE", "ai"); await whoAmI(); $("ai-dialog").close(); }));
-$("code-form").addEventListener("submit", doing($("code-form").querySelector("button"), $("code-error"), async () => { await api("POST", "code", { code: $("code").value }); await connected(); }));
-async function connected() {
-  await whoAmI();
-  $("ai-dialog").close();
-  const then = afterAi;
-  afterAi = undefined;
-  then?.();
-}
+$("code-form").addEventListener("submit", doing($("code-form").querySelector(".main"), $("code-error"), async () => { await api("POST", "code", { code: $("code").value }); await connected(); }));
 
 async function route() {
   const id = location.hash.slice(2);
-  main.replaceChildren(el("p", { className: "loading" }, "Loading…"));
+  clearTimeout(timer);
   try {
-    if (id) {
-      if (!me) await whoAmI();
-      return await wishPage(id);
-    }
-    const here = ++visit;
-    clearTimeout(timer);
-    current = undefined;
-    document.title = "Three Wishes";
     await whoAmI();
-    if (here === visit) home();
+    if (!$("ai-provider").options.length) fill($("ai-provider"), me.providers.map((one) => el("option", { value: one.id }, one.name)));
+    if (id) return await taskPage(id);
+    visit++;
+    page = current = undefined;
+    document.title = "Three Wishes";
+    home();
   } catch (error) {
-    main.replaceChildren(el("p", { className: "error", role: "alert" }, error.message), el("button", { type: "button", onclick: () => location.reload() }, "Try again"));
+    fill(main, el("div", { className: "home" }, el("p", { className: "error", role: "alert" }, error.message), el("button", { type: "button", onclick: () => location.reload() }, "Try again")));
   }
 }
 addEventListener("hashchange", route);
-api("GET", "me").then((found) => $("ai-provider").replaceChildren(...found.providers.map((one) => el("option", { value: one.id }, one.name)))).catch(() => {}).finally(route);
+route();

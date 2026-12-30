@@ -1,92 +1,87 @@
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import type { Said } from "./ai.ts";
 
-export type WishStatus = "granting" | "choose" | "kept" | "changing" | "failed";
-export type VariantStatus = "waiting" | "building" | "checking" | "fixing" | "ready" | "failed";
+export type TaskStatus = "working" | "choose" | "idle";
+/** `saved` is a point to go back to */
+export type LaneState = "working" | "ready" | "failed" | "saved";
+export type Entry = (Said & { at?: number; ms?: number }) | { kind: "note"; text: string; at?: number };
 
-export interface Wish {
+export interface Task {
   id: string;
   owner: string;
-  text: string;
-  status: WishStatus;
   title: string;
-  emoji: string;
-  error: string;
-  /** What was done, and how long it took */
-  steps: string;
+  status: TaskStatus;
+  /** The lane that goes on */
   current: string | null;
+  error: string;
   created: number;
+  touched: number;
 }
 
-export interface Variant {
-  /** Also its secret address */
+/** A machine, and what was said and done in it. Three at a time when a task is tried three ways. */
+export interface Lane {
+  /** Also the secret address of what it shows */
   id: string;
-  wish: string;
+  task: string;
   machine: string;
   name: string;
   idea: string;
-  html: string;
-  status: VariantStatus;
-  note: string;
-  /** The version this one was changed from */
-  parent: string | null;
-  repaired: number;
+  state: LaneState;
+  log: Entry[];
+  /** The title of what is shown, once something is */
+  shown: string;
   created: number;
 }
 
 export function openDb(dir: string) {
   if (dir !== ":memory:") mkdirSync(dir, { recursive: true });
-  const db = new DatabaseSync(dir === ":memory:" ? dir : path.join(dir, "wishes.db"));
+  const db = new DatabaseSync(dir === ":memory:" ? dir : path.join(dir, "workspace.db"));
   db.exec(`
     PRAGMA journal_mode = WAL;
     PRAGMA foreign_keys = ON;
-    CREATE TABLE IF NOT EXISTS wish (
-      id TEXT PRIMARY KEY, owner TEXT NOT NULL, text TEXT NOT NULL, status TEXT NOT NULL,
-      title TEXT NOT NULL DEFAULT '', emoji TEXT NOT NULL DEFAULT '', error TEXT NOT NULL DEFAULT '',
-      steps TEXT NOT NULL DEFAULT '[]', current TEXT, created INTEGER NOT NULL
+    CREATE TABLE IF NOT EXISTS task (
+      id TEXT PRIMARY KEY, owner TEXT NOT NULL, title TEXT NOT NULL, status TEXT NOT NULL,
+      current TEXT, error TEXT NOT NULL DEFAULT '', created INTEGER NOT NULL, touched INTEGER NOT NULL
     ) STRICT;
-    CREATE INDEX IF NOT EXISTS wish_owner ON wish (owner, created);
-    CREATE TABLE IF NOT EXISTS variant (
-      id TEXT PRIMARY KEY, wish TEXT NOT NULL REFERENCES wish (id) ON DELETE CASCADE, machine TEXT NOT NULL,
-      name TEXT NOT NULL, idea TEXT NOT NULL, html TEXT NOT NULL DEFAULT '', status TEXT NOT NULL,
-      note TEXT NOT NULL DEFAULT '', parent TEXT, repaired INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL
+    CREATE INDEX IF NOT EXISTS task_owner ON task (owner, touched);
+    CREATE TABLE IF NOT EXISTS lane (
+      id TEXT PRIMARY KEY, task TEXT NOT NULL REFERENCES task (id) ON DELETE CASCADE, machine TEXT NOT NULL,
+      name TEXT NOT NULL, idea TEXT NOT NULL, state TEXT NOT NULL, log TEXT NOT NULL, shown TEXT NOT NULL DEFAULT '', created INTEGER NOT NULL
     ) STRICT;
-    CREATE INDEX IF NOT EXISTS variant_wish ON variant (wish, created);
-    -- Counted by itself, so that removing a wish gives none back.
+    CREATE INDEX IF NOT EXISTS lane_task ON lane (task, created);
     CREATE TABLE IF NOT EXISTS spent (who TEXT NOT NULL, at INTEGER NOT NULL) STRICT;
     CREATE INDEX IF NOT EXISTS spent_at ON spent (at);
   `);
-  const set = (table: "wish" | "variant", id: string, values: Record<string, string | number | null>) => {
+  const set = (table: "task" | "lane", id: string, values: Record<string, string | number | null>) => {
     const keys = Object.keys(values);
     db.prepare(`UPDATE ${table} SET ${keys.map((key) => `${key} = ?`).join(", ")} WHERE id = ?`).run(...Object.values(values), id);
   };
+  const lane = (row: unknown): Lane => ({ ...(row as Lane), log: JSON.parse((row as { log: string }).log) });
   return {
     close: () => db.close(),
-    wish: (id: string) => db.prepare("SELECT * FROM wish WHERE id = ?").get(id) as unknown as Wish | undefined,
-    wishesOf: (owner: string) => db.prepare("SELECT * FROM wish WHERE owner = ? ORDER BY created DESC").all(owner) as unknown as Wish[],
-    unfinished: () => db.prepare("SELECT * FROM wish WHERE status IN ('granting', 'changing')").all() as unknown as Wish[],
-    /** Versions that something was being done to */
-    halfway: () => db.prepare("SELECT * FROM variant WHERE status NOT IN ('ready', 'failed')").all() as unknown as Variant[],
-    /** Wishes nobody chose from, or that failed, since before a time */
-    leftBefore: (time: number) => db.prepare("SELECT * FROM wish WHERE status IN ('choose', 'failed') AND created < ?").all(time) as unknown as Wish[],
-    addWish: (wish: Pick<Wish, "id" | "owner" | "text">) =>
-      void db.prepare("INSERT INTO wish (id, owner, text, status, created) VALUES (?, ?, ?, 'granting', ?)").run(wish.id, wish.owner, wish.text, Date.now()),
-    setWish: (id: string, values: Partial<Omit<Wish, "id">>) => set("wish", id, values),
-    removeWish: (id: string) => void db.prepare("DELETE FROM wish WHERE id = ?").run(id),
-    variant: (id: string) => db.prepare("SELECT * FROM variant WHERE id = ?").get(id) as unknown as Variant | undefined,
-    variantsOf: (wish: string) => db.prepare("SELECT * FROM variant WHERE wish = ? ORDER BY created, rowid").all(wish) as unknown as Variant[],
-    addVariant: (variant: Pick<Variant, "id" | "wish" | "machine" | "name" | "idea" | "status" | "parent">) =>
+    task: (id: string) => db.prepare("SELECT * FROM task WHERE id = ?").get(id) as unknown as Task | undefined,
+    tasksOf: (owner: string) => db.prepare("SELECT * FROM task WHERE owner = ? ORDER BY touched DESC").all(owner) as unknown as Task[],
+    unfinished: () => db.prepare("SELECT * FROM task WHERE status = 'working' OR id IN (SELECT task FROM lane WHERE state = 'working')").all() as unknown as Task[],
+    quietSince: (time: number) => db.prepare("SELECT * FROM task WHERE touched < ?").all(time) as unknown as Task[],
+    addTask: (task: Pick<Task, "id" | "owner" | "title">) =>
+      void db.prepare("INSERT INTO task (id, owner, title, status, created, touched) VALUES (?, ?, ?, 'working', ?, ?)").run(task.id, task.owner, task.title, Date.now(), Date.now()),
+    setTask: (id: string, values: Partial<Omit<Task, "id">>) => set("task", id, values),
+    removeTask: (id: string) => void db.prepare("DELETE FROM task WHERE id = ?").run(id),
+    lane: (id: string) => {
+      const row = db.prepare("SELECT * FROM lane WHERE id = ?").get(id);
+      return row ? lane(row) : undefined;
+    },
+    lanesOf: (task: string) => db.prepare("SELECT * FROM lane WHERE task = ? ORDER BY created, rowid").all(task).map(lane),
+    addLane: (one: Omit<Lane, "created">) =>
       void db
-        .prepare("INSERT INTO variant (id, wish, machine, name, idea, status, parent, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
-        .run(variant.id, variant.wish, variant.machine, variant.name, variant.idea, variant.status, variant.parent, Date.now()),
-    setVariant: (id: string, values: Partial<Omit<Variant, "id">>) => set("variant", id, values),
-    removeVariant: (id: string) => void db.prepare("DELETE FROM variant WHERE id = ?").run(id),
+        .prepare("INSERT INTO lane (id, task, machine, name, idea, state, log, shown, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+        .run(one.id, one.task, one.machine, one.name, one.idea, one.state, JSON.stringify(one.log), one.shown, Date.now()),
+    setLane: ({ log, ...values }: Partial<Omit<Lane, "id">>, id: string) => set("lane", id, { ...values, ...(log ? { log: JSON.stringify(log) } : {}) }),
+    removeLane: (id: string) => void db.prepare("DELETE FROM lane WHERE id = ?").run(id),
     spend: (who: string) => void db.prepare("INSERT INTO spent (who, at) VALUES (?, ?)").run(who, Date.now()),
-    spentSince: (time: number, who?: string) =>
-      (who === undefined
-        ? db.prepare("SELECT count(*) AS n FROM spent WHERE at > ?").get(time)
-        : db.prepare("SELECT count(*) AS n FROM spent WHERE at > ? AND who = ?").get(time, who))!.n as number,
+    spentSince: (time: number, who: string) => db.prepare("SELECT count(*) AS n FROM spent WHERE at > ? AND who = ?").get(time, who)!.n as number,
     forgetSpent: (before: number) => void db.prepare("DELETE FROM spent WHERE at < ?").run(before),
   };
 }

@@ -1,57 +1,75 @@
-// Walks through the app as a person would, in the Edge or Chrome of this computer, and takes pictures.
-//   node --experimental-strip-types scripts/walk.ts http://127.0.0.1:8080 PICTURES ["a wish"]
-import { chromium } from "playwright-core";
+// Does real tasks through the page as a person would, side by side, in the Edge or Chrome of this computer.
+//   node --experimental-strip-types scripts/walk.ts http://127.0.0.1:8080 PICTURES [app research test three]
+import { chromium, type Page } from "playwright-core";
 
-const [at, pictures, wish = "Split bills with my three flatmates Ravi, Meera and Sam"] = process.argv.slice(2);
+const [at, pictures, ...only] = process.argv.slice(2);
 const browser = await chromium.launch({ channel: process.env.CHANNEL ?? "msedge" });
-const page = await browser.newPage({ viewport: { width: 1360, height: 900 } });
-const errors: string[] = [];
-page.on("pageerror", (error) => errors.push(`page: ${error.message}`));
-page.on("console", (message) => message.type() === "error" && errors.push(`console: ${message.text()}`));
-const shot = (name: string, fullPage = true) => page.screenshot({ path: `${pictures}/${name}.png`, fullPage });
 const began = Date.now();
-const say = (text: string) => console.log(`${((Date.now() - began) / 1000).toFixed(0).padStart(4)} s  ${text}`);
+let failed = false;
 
-try {
-  await page.goto(at);
-  await page.locator("#text").fill(wish);
-  await shot("1-home");
-  await page.getByRole("button", { name: "Grant my wish" }).click();
-  await page.locator(".doors").waitFor();
-  await page.waitForTimeout(1500);
-  await shot("2-granting");
-  await page.locator(".door h2", { hasNotText: /^(First|Second|Third)$/ }).first().waitFor({ timeout: 300_000 });
-  say("planned and forked");
-  await page.getByRole("heading", { name: /Which one do you keep|did not work out/ }).waitFor({ timeout: 900_000 });
-  await page.waitForTimeout(1500);
-  say(`the first is ready: ${await page.locator("h1").innerText()}`);
-  await page.waitForFunction(() => [...document.querySelectorAll(".door")].every((door) => door.classList.contains("open") || /did not work/.test(door.textContent ?? "")), undefined, { timeout: 900_000 });
-  await page.waitForTimeout(1500);
-  say("all are ready");
-  await shot("3-choose");
-  say((await page.locator(".steps li").allInnerTexts()).join(" | "));
-  for (const door of await page.locator(".door").all()) say(`${await door.locator("h2").innerText()}: ${await door.locator("footer").innerText().catch(() => "")}`);
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.waitForTimeout(1500);
-  await shot("4-choose-phone");
-  await page.setViewportSize({ width: 1360, height: 900 });
-  await page.getByRole("button", { name: "Keep this one" }).first().click();
-  await page.locator(".kept iframe").waitFor();
-  await page.waitForTimeout(1500);
-  await shot("5-kept");
-  await page.getByLabel("What should be different?").fill("Add a button that clears everything, and ask before it does");
-  await page.getByRole("button", { name: "Change it" }).click();
-  await page.getByRole("button", { name: "Undo last change" }).waitFor({ timeout: 600_000 });
-  await page.waitForTimeout(1500);
-  say(`changed: ${(await page.locator(".steps li").allInnerTexts()).join(" | ")}`);
-  await shot("6-changed");
-  await page.goto(at);
-  await page.locator(".shelf a").first().waitFor();
-  await shot("7-shelf");
-} catch (error) {
-  say(`stopped: ${(error as Error).message}`);
-  await shot("stopped");
-  process.exitCode = 1;
+async function walk(name: string, ask: string, then: (page: Page, say: (text: string) => void, shot: (step: string) => Promise<unknown>) => Promise<void>, three = false) {
+  if (only.length && !only.includes(name)) return;
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  const say = (text: string) => console.log(`${((Date.now() - began) / 1000).toFixed(0).padStart(4)} s  ${name}: ${text}`);
+  const shot = (step: string) => page.screenshot({ path: `${pictures}/${name}-${step}.png`, fullPage: true });
+  page.on("pageerror", (error) => say(`ERROR in the page: ${error.message}`));
+  try {
+    await page.goto(at);
+    await page.getByLabel("What should be done?").fill(ask);
+    if (three) await page.getByLabel("Try 3 ways").check();
+    await shot("0");
+    await page.getByRole("button", { name: "Start" }).click();
+    await page.waitForTimeout(15_000);
+    await shot("1-working");
+    await then(page, say, shot);
+  } catch (error) {
+    failed = true;
+    say(`stopped: ${(error as Error).message.split("\n")[0]}`);
+    await shot("stopped");
+  }
+  await page.context().close();
 }
-console.log(errors.length ? errors.join("\n") : "no errors in the browser");
+const finished = (page: Page) => page.getByRole("button", { name: "Stop the agent" }).waitFor({ state: "hidden", timeout: 840_000 });
+const report = async (page: Page, say: (text: string) => void) => {
+  await finished(page);
+  await page.waitForTimeout(2_000);
+  say(`${await page.locator(".step").count()} steps, ${await page.locator(".step.bad").count()} failed. ${(await page.locator(".text").last().innerText()).slice(0, 700)}`);
+};
+
+await Promise.all([
+  walk("app", "Build an app to split bills with my flatmates Ravi, Meera and Sam, in rupees. It should say who owes whom.", async (page, say, shot) => {
+    await report(page, say);
+    await shot("2-done");
+    await page.getByLabel("What next?").fill("Add a button that removes a bill, and ask before it does");
+    await page.getByRole("button", { name: "Send" }).click();
+    await page.getByRole("button", { name: "Stop the agent" }).waitFor();
+    await report(page, say);
+    await shot("3-changed");
+    await page.getByRole("button", { name: "Go back to before this" }).last().click();
+    await page.getByRole("button", { name: "Delete everything after" }).click();
+    await page.waitForFunction(() => document.querySelectorAll(".said").length === 1, undefined, { timeout: 30_000 });
+    say("went back");
+  }),
+  walk("research", "What changed in the last two versions of Node.js that matters to someone who runs a small web server? One page, with links to the sources.", async (page, say, shot) => {
+    await report(page, say);
+    await shot("2-done");
+  }),
+  walk("test", "Test https://example.com on a phone and on a desktop screen. Tell me what is broken or could be better.", async (page, say, shot) => {
+    await report(page, say);
+    await shot("2-done");
+  }),
+  walk("three", "Make a one-page poster for a neighbourhood music night on 16 January at 7 pm in Indiranagar", async (page, say, shot) => {
+    await page.getByRole("heading", { name: "Which one do you keep?" }).waitFor({ timeout: 300_000 });
+    say("three are at work");
+    await page.waitForFunction(() => [...document.querySelectorAll<HTMLElement>(".door footer .main")].every((one) => !one.hidden), undefined, { timeout: 840_000 });
+    await page.waitForTimeout(2_000);
+    await shot("2-done");
+    await page.getByRole("button", { name: "Keep this one" }).nth(1).click();
+    await page.locator(".result iframe").waitFor();
+    await page.waitForTimeout(1_500);
+    await shot("3-kept");
+    say("kept one");
+  }, true),
+]);
 await browser.close();
+process.exit(failed ? 1 : 0);

@@ -1,1 +1,6 @@
-{ "name": "three-wishes-machine", "private": true, "type": "module", "dependencies": { "jsdom": "31.3.0" } }
+{
+  "name": "three-wishes-machine",
+  "private": true,
+  "type": "module",
+  "dependencies": { "marked": "^17.0.0", "playwright-core": "1.66.1" }
+}

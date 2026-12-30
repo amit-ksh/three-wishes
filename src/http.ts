@@ -15,7 +15,8 @@ export interface Ctx {
   res: http.ServerResponse;
   params: string[];
   ip: string;
-  text: () => Promise<string>;
+  path: string;
+  bytes: () => Promise<Buffer>;
   body: () => Promise<Record<string, unknown>>;
 }
 
@@ -23,7 +24,7 @@ interface Route {
   method: string;
   pattern: RegExp;
   handler: (ctx: Ctx) => unknown;
-  /** Used by the small apps, whose pages have no origin of their own */
+  /** For what the agent made, whose pages have no origin of their own */
   foreign: boolean;
 }
 
@@ -32,7 +33,7 @@ const TYPES: Record<string, string> = {
   ".svg": "image/svg+xml", ".woff2": "font/woff2", ".txt": "text/plain; charset=utf-8",
 };
 
-const CSP = "default-src 'self'; img-src 'self' data:; frame-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+const CSP = "default-src 'self'; img-src 'self' data: blob:; frame-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 
 export function createServer(publicDir: string, publicUrl: string, local: boolean) {
   const routes: Route[] = [];
@@ -53,7 +54,7 @@ export function createServer(publicDir: string, publicUrl: string, local: boolea
     // On a person's own machine, a name that points here is somebody else's page trying its luck (DNS rebinding).
     if (local && !/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(req.headers.host ?? "")) throw new HttpError(421, "Unknown host");
     for (const route of routes) {
-      const match = route.method === req.method && route.pattern.exec(url.pathname);
+      const match = (route.method === req.method || route.method === "*") && route.pattern.exec(url.pathname);
       if (!match) continue;
       if (req.method !== "GET" && !route.foreign) {
         // Another site can send neither without asking first, and is refused then.
@@ -61,25 +62,26 @@ export function createServer(publicDir: string, publicUrl: string, local: boolea
         const origin = req.headers.origin;
         if (origin && origin !== publicUrl && !(local && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin))) throw new HttpError(403, "Refused");
       }
-      const text = async () => {
+      const bytes = async () => {
         const chunks: Buffer[] = [];
         let size = 0;
         for await (const chunk of req) {
           size += chunk.length;
-          if (size > 1_000_000) throw new HttpError(413, "Too large");
+          if (size > 14_000_000) throw new HttpError(413, "This is too large. 10 MB is the most");
           chunks.push(chunk);
         }
-        return Buffer.concat(chunks).toString("utf8");
+        return Buffer.concat(chunks);
       };
       const answer = await route.handler({
         req,
         res,
         params: match.slice(1),
         ip: String(req.headers["fly-client-ip"] ?? req.socket.remoteAddress ?? ""),
-        text,
+        path: url.pathname + url.search,
+        bytes,
         body: async () => {
           try {
-            const value = JSON.parse((await text()) || "{}");
+            const value = JSON.parse((await bytes()).toString("utf8") || "{}");
             if (value && typeof value === "object") return value;
           } catch (error) {
             if (error instanceof HttpError) throw error;
