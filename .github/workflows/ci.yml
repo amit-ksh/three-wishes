@@ -43,6 +43,12 @@ jobs:
           cargo build --release --locked --target x86_64-unknown-linux-musl
           wait $envd
           cp target/x86_64-unknown-linux-musl/release/{sandbard,sandbar-guest,sandbar-metadata} bin/
+      # A worker keeps 20 GiB of its disk free. This runner is thrown away, and none of this is used on it.
+      - name: Make room
+        run: |
+          df -h / | tail -1
+          sudo rm -rf sandbar/target/x86_64-unknown-linux-musl /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift
+          df -h / | tail -1
       - run: sandbar/ci/cluster.sh sandbar/bin
       - run: sandbar/ci/gateway.sh sandbar/bin
       - run: bash scripts/template.sh sandbar/bin
@@ -54,4 +60,4 @@ jobs:
           export INSIDE="$VIRTAX_API:5000 $VIRTAX_API:7400"
           SANDBAR_URL=https://api.$E2B_DOMAIN SANDBAR_API_KEY=$E2B_API_KEY timeout 300 node --experimental-strip-types scripts/real.ts
       - if: failure()
-        run: tail -100 ~/sandbar-cluster/gateway.log
+        run: tail -100 ~/sandbar-cluster/gateway.log || true
