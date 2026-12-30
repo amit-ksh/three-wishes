@@ -4,10 +4,11 @@
 // The parts are wish, memory and box, in that order, and speech and kept, which film pieces of
 // wish again. PIN is where the code from the mail can be read. Before box, `box`
 // in place of `record` opens a window, in which you sign in to Box yourself. SPOKEN is a WAV that the microphone hears.
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { promisify } from "node:util";
 import { chromium, type Browser, type Page } from "playwright-core";
 
 const [does, ...rest] = process.argv.slice(2);
@@ -329,7 +330,7 @@ async function cut(out: string, plan = "shots", film = "three-wishes-demo") {
     h1{font:400 150px/1.05 Display;letter-spacing:-.015em}h2{font:400 84px/1.1 Display}
     .card{height:100%;background:#f4b52c;display:grid;place-content:center;justify-items:center;text-align:center;gap:36px;padding:90px 90px 190px}
     .flow{display:flex;align-items:center;gap:26px}.flow b{background:#fff9ea;border-radius:20px;padding:30px 40px;font:400 46px/1.2 Display}.flow small{display:block;font:500 30px/1.3 Text;margin-top:10px}.flow i{font:600 32px Text}
-    .caption{position:absolute;left:0;right:0;bottom:0;height:${HIGH - SHOWN}px;background:#23204d;color:#fff9ea;display:grid;place-content:center;text-align:center;font:600 37px/1.25 Text;padding:0 60px}
+    .caption{position:absolute;left:0;right:0;bottom:0;height:${HIGH - SHOWN}px;background:#23204d;color:#fff9ea;display:grid;place-content:center;text-align:center;font:600 37px/1.25 Text;padding:0 60px;text-wrap:balance}
     .clock{position:absolute;right:44px;top:44px;background:#17695a;color:#fff;border-radius:14px;padding:10px 24px;font:600 30px/1.3 Text}</style>`;
   const draw = async (html: string, file: string, clear: boolean) => {
     await page.setContent(`<!doctype html>${style}<body style="${clear ? "background:transparent" : ""}">${html}</body>`);
@@ -337,6 +338,11 @@ async function cut(out: string, plan = "shots", film = "three-wishes-demo") {
     await page.screenshot({ path: path.join(parts, file), omitBackground: clear });
   };
   const ffmpeg = (...args: string[]) => execFileSync("ffmpeg", ["-y", "-loglevel", "error", ...args], { cwd: out, stdio: ["ignore", "inherit", "inherit"] });
+  /** Scenes are put together a few at a time */
+  const waiting: string[][] = [];
+  const together = async () => {
+    for (let next = waiting.shift(); next; next = waiting.shift()) await promisify(execFile)("ffmpeg", ["-y", "-loglevel", "error", ...next], { cwd: out });
+  };
   const list: string[] = [];
   const titles: string[] = [];
   let at = 0;
@@ -371,15 +377,16 @@ async function cut(out: string, plan = "shots", film = "three-wishes-demo") {
     const took = speed > 1.6 && !shot.card ? (speed * shot.seconds) : 0;
     const clock = took ? `<div class="clock">Sped up ${Math.round(speed)}×. It took ${took >= 90 ? `${Math.floor(took / 60)} min ${Math.round(took % 60)} s` : `${Math.round(took)} s`}</div>` : "";
     await draw(`${clock}${shot.caption ? `<div class="caption">${shot.caption}</div>` : ""}`, `${name}-over.png`, true);
-    ffmpeg(...input, "-loop", "1", "-i", `parts/${name}-over.png`, "-filter_complex",
+    waiting.push([...input, "-loop", "1", "-i", `parts/${name}-over.png`, "-filter_complex",
       `[0:v]scale=${WIDE}:${shot.card ? HIGH : SHOWN},pad=${WIDE}:${HIGH}:0:0,fps=30,setsar=1[a];[a][1:v]overlay=0:0:shortest=0,trim=duration=${shot.seconds},fade=t=in:st=0:d=0.25,format=yuv420p[v]`,
-      "-map", "[v]", "-t", String(shot.seconds), "-c:v", "libx264", "-preset", "medium", "-crf", "19", "-r", "30", `parts/${name}.mp4`);
+      "-map", "[v]", "-t", String(shot.seconds), "-c:v", "libx264", "-preset", "medium", "-crf", "19", "-r", "30", `parts/${name}.mp4`]);
     list.push(`file '${name}.mp4'`);
     const stamp = (seconds: number) => new Date(seconds * 1000).toISOString().slice(11, 23).replace(".", ",");
     if (shot.caption) titles.push(`${titles.length + 1}\n${stamp(at)} --> ${stamp(at + shot.seconds)}\n${shot.caption.replace(/<[^>]+>/g, "")}\n`);
     at += shot.seconds;
   }
   await browser.close();
+  await Promise.all([together(), together(), together()]);
   writeFileSync(path.join(parts, "list.txt"), list.join("\n"));
   ffmpeg("-f", "concat", "-safe", "0", "-i", "parts/list.txt", "-f", "lavfi", "-t", String(at), "-i", "anullsrc=r=44100:cl=stereo", ...sounds.flatMap(({ file }) => ["-i", file]), "-filter_complex",
     `${sounds.map((sound, index) => `[${index + 2}:a]aformat=sample_rates=44100:channel_layouts=stereo,adelay=${Math.round(sound.at * 1000)}:all=1[s${index}];`).join("")}[1:a]${sounds.map((_, index) => `[s${index}]`).join("")}amix=inputs=${sounds.length + 1}:duration=first:normalize=0,loudnorm=I=-16:TP=-1.5:LRA=11,aresample=44100[a]`,
