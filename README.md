@@ -8,6 +8,20 @@ browser and the internet, and shows you the result beside the conversation.
 
 **[Watch the demo](https://youtu.be/Wlcjf41HYEM)** (2½ minutes) · **[See it live](https://three-wishes-b7zk.sprites.app)** (to start a task you need an access code) · **[Run it yourself](SELF-HOSTING.md)**
 
+## Built with
+
+<table><tr>
+<td align="center"><a href="https://fly.io/sprites"><img src="public/logos/fly.svg" width="36" height="36" alt=""><br>Fly Sprites</a></td>
+<td align="center"><a href="https://virtax.dev"><img src="public/logos/virtax.png" width="36" height="36" alt=""><br>virtax</a></td>
+<td align="center"><a href="https://developer.box.com"><img src="public/logos/box.svg" width="36" height="36" alt=""><br>Box</a></td>
+<td align="center"><a href="https://deepgram.com"><img src="public/logos/deepgram.svg" width="36" height="36" alt=""><br>Deepgram</a></td>
+<td align="center"><a href="https://www.pinecone.io"><img src="public/logos/pinecone.png" width="36" height="36" alt=""><br>Pinecone</a></td>
+<td align="center"><a href="https://workos.com"><img src="public/logos/workos.png" width="36" height="36" alt=""><br>WorkOS</a></td>
+<td align="center"><a href="https://fireworks.ai"><img src="public/logos/fireworks.svg" width="36" height="36" alt=""><br>Fireworks</a></td>
+<td align="center"><a href="https://nodejs.org"><img src="public/logos/node.svg" width="36" height="36" alt=""><br>Node.js</a></td>
+<td align="center"><a href="https://www.typescriptlang.org"><img src="public/logos/typescript.svg" width="36" height="36" alt=""><br>TypeScript</a></td>
+</tr></table>
+
 **Try 3 ways** forks the running machine into three. An agent goes about the task in another way in each, and you keep
 the best. Every message can be gone back from, with the machine as it was then.
 
@@ -42,8 +56,8 @@ Each of these is there when it is set up (`.env.example` has the names), and the
 - **[Pinecone](https://pinecone.io): memory.** Earlier tasks are found by what they were about, by you in the list and
   by the agent, which can go on from their files. Each task that is found is checked to be yours. What you asked for and
   the agent's last answer are stored there, up to 1,800 characters, until the task is deleted.
-- **[WorkOS](https://workos.com): sign-in,** after the access code. Your tasks are there on your other devices then. It
-  works by PKCE, so no secret is needed for it.
+- **[WorkOS](https://workos.com): sign-in,** after the access code, by a code in a mail that is typed in on the same page.
+  Your tasks are there on your other devices then.
 
 On a Sprite, connectors add the keys of Deepgram, Pinecone and WorkOS. Box's connector belongs to one account, and here
 everybody connects their own, so the secret of the Box app is in the Sprite's settings.
@@ -90,8 +104,8 @@ This is the hackathon's set-up: the workspace on a Fly Sprite, and its machines 
 4. **The Sprite.** `SANDBAR_URL=<the connector's gateway address> bash scripts/deploy-sprite.sh`. It prints the access
    code that people need.
 5. **The other services,** as you like. Add the connectors Deepgram and Pinecone, and a Custom API one for
-   `https://api.workos.com` with the WorkOS key as a Bearer token. Give the script `DEEPGRAM_URL`, `PINECONE_URL`,
-   `WORKOS_URL` and `WORKOS_CLIENT_ID`. It takes `BOX_CLIENT_ID` and `BOX_CLIENT_SECRET` from your `.env`.
+   `https://api.workos.com` with the WorkOS key as a Bearer token. Give the script `DEEPGRAM_URL`, `PINECONE_URL`
+   and `WORKOS_URL`. It takes `BOX_CLIENT_ID` and `BOX_CLIENT_SECRET` from your `.env`.
 
 ## Safety
 

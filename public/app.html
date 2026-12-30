@@ -10,40 +10,56 @@
 <link rel="stylesheet" href="/app.css">
 <script src="/app.js" type="module"></script>
 </head>
-<body>
+<body class="waiting">
+<main class="gate" id="gate" hidden>
+  <div class="door-in">
+    <header><a class="brand" href="/">Three Wishes</a></header>
+    <div class="within">
+      <form id="code-form" class="stack" hidden>
+        <h1>Early access</h1>
+        <p>Every task gets a real computer, so for now only people with a code can come in.</p>
+        <label>Access code <input id="code" autocomplete="off" spellcheck="false" required></label>
+        <p class="error" id="code-error" role="alert"></p>
+        <button class="main" data-icon="lock">Continue</button>
+      </form>
+      <form id="mail-form" class="stack" hidden>
+        <h1>Sign up or sign in</h1>
+        <p>Your tasks are kept under your e-mail address, and are there on your other devices.</p>
+        <label>E-mail <input id="mail" type="email" autocomplete="email" required></label>
+        <p class="error" id="mail-error" role="alert"></p>
+        <button class="main" data-icon="mail">Send me a code</button>
+      </form>
+      <form id="pin-form" class="stack" hidden>
+        <h1>Look at your mail</h1>
+        <p>A code with six digits is on its way to <strong id="pin-to"></strong>.</p>
+        <label>Code from the mail <input id="pin" class="pin" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required></label>
+        <p class="error" id="pin-error" role="alert"></p>
+        <button class="main" data-icon="check">Come in</button>
+        <div class="row"><button type="button" class="link" id="pin-again">Send another code</button><button type="button" class="link push" id="pin-other">Use another address</button></div>
+      </form>
+    </div>
+  </div>
+</main>
 <nav class="rail" id="rail">
   <a class="brand" href="/">Three Wishes</a>
-  <a class="button new" href="#/">New task</a>
+  <a class="button new" href="#/" data-icon="plus">New task</a>
   <div class="list">
     <form id="find" role="search" hidden><input id="find-text" type="search" placeholder="Find a task" aria-label="Find a task by what it was about" maxlength="500"><p class="soft" id="find-says" role="status"></p></form>
-    <ul id="tasks" aria-label="Your tasks"></ul>
+    <ul id="tasks" aria-label="Your tasks"><li class="bone line"></li><li class="bone line"></li><li class="bone line"></li></ul>
   </div>
   <div class="settings">
     <button class="quiet" id="ai-button" type="button">Connect your AI</button>
     <button class="quiet" id="box-button" type="button" hidden>Connect Box</button>
-    <p class="who" id="who" hidden><span id="who-name"></span> <button class="link" id="sign-out" type="button">Sign out</button></p>
+    <p class="who" id="who" hidden><span id="who-name" class="name"></span> <button class="link" id="sign-out" type="button" data-icon="out">Sign out</button></p>
   </div>
 </nav>
 <div class="page">
   <p class="banner" id="stand-in" hidden>Development mode: Docker containers on this computer stand in for virtax machines.</p>
   <p class="banner" id="notice" role="alert" hidden></p>
-  <main id="main"><p class="loading">Loading…</p></main>
+  <main id="main"><div class="home" role="status" aria-label="Loading"><span class="bone title"></span><span class="bone line"></span><span class="bone composer-bone"></span><div class="starts"><span class="bone card"></span><span class="bone card"></span><span class="bone card"></span></div></div></main>
 </div>
 
 <dialog id="ai-dialog" aria-labelledby="ai-title">
-  <form id="code-form" class="stack" hidden>
-    <h2>Enter the access code</h2>
-    <p class="soft">Every task gets a Linux machine, so this workspace is open to people with the code only.</p>
-    <label>Access code <input id="code" autocomplete="off"></label>
-    <p class="error" id="code-error" role="alert"></p>
-    <div class="row"><button class="main">Continue</button><button type="button" class="quiet closes">Cancel</button></div>
-  </form>
-  <form id="sign-form" class="stack" hidden>
-    <h2>Sign in</h2>
-    <p class="soft">Your tasks are kept with your name then, and are there on your other devices too.</p>
-    <p class="error" id="sign-error" role="alert"></p>
-    <div class="row"><button class="main">Sign in or sign up</button><button type="button" class="quiet closes">Cancel</button></div>
-  </form>
   <form id="ai-form" class="stack">
     <h2 id="ai-title">Connect your AI</h2>
     <p class="soft">Your key is encrypted and kept in a cookie in this browser. It reaches our server with your requests and is not stored there. Your provider bills you for what the agent uses.</p>
@@ -65,9 +81,9 @@
   <div id="box-connect" class="stack">
     <h2 id="box-title">Work with files from your Box</h2>
     <p>You pick files, and the agent gets copies of those alone. It cannot look at anything else in your Box. What you save goes into a folder of its own, named Three Wishes.</p>
-    <p class="soft">Box asks you to allow access to all files, because it has no smaller permission. This server keeps the sign-in encrypted, and no agent or machine gets it.</p>
+    <p class="soft">Box opens in a window of its own. It asks you to allow access to all files, because it has no smaller permission. This server keeps the sign-in encrypted, and no agent or machine gets it.</p>
     <p class="error" id="box-connect-error" role="alert"></p>
-    <div class="row"><button type="button" class="main" id="box-go">Connect Box</button><button type="button" class="quiet closes-box">Cancel</button></div>
+    <div class="row"><button type="button" class="main" id="box-go" data-icon="box">Connect Box</button><button type="button" class="quiet closes-box">Cancel</button></div>
   </div>
   <div id="box-pick" class="stack" hidden>
     <h2>Pick files from Box</h2>

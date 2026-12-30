@@ -27,7 +27,7 @@ on_sprite "cd $APP && (command -v pnpm >/dev/null || npm install -g pnpm) && pnp
 
 # The secret and the access code are made there once, and kept.
 on_sprite "cd $APP && [ -f .env ] || (umask 077 && printf 'HOST=0.0.0.0\nPORT=8080\nPUBLIC_URL=%s\nDATA_DIR=$APP/data\nKEEP_AWAKE=yes\nAPP_SECRET=%s\nACCESS_CODE=%s\n' '$url' \$(openssl rand -hex 32) \$(openssl rand -hex 5) > .env)"
-for name in SANDBAR_URL HOST_AI_PROVIDER HOST_AI_URL HOST_AI_MODEL TURNS_PER_DAY TURNS_PER_VISITOR DEEPGRAM_URL VOICE_MB_PER_DAY PINECONE_URL PINECONE_INDEX WORKOS_CLIENT_ID WORKOS_URL; do
+for name in SANDBAR_URL HOST_AI_PROVIDER HOST_AI_URL HOST_AI_MODEL TURNS_PER_DAY TURNS_PER_VISITOR DEEPGRAM_URL VOICE_MB_PER_DAY PINECONE_URL PINECONE_INDEX WORKOS_URL; do
   value=${!name:-}
   [ -n "$value" ] || continue
   [[ $value =~ ^[A-Za-z0-9_.:/-]+$ ]] || { echo "$name has letters it should not have" >&2; exit 1; }

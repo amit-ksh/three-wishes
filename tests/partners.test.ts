@@ -51,7 +51,8 @@ function outside() {
     files.set(String(++ids), { name, parent, content });
     return json({ entries: [{ id: String(ids) }] }, 201);
   };
-  const state = { files, folders, asked, people: "person-1", expire: () => void (good = "none"), revoked: false, refreshes: 0 };
+  const mails = new Map<string, { id: string; email: string; code: string; expires_at: string }>();
+  const state = { files, folders, asked, mails, expire: () => void (good = "none"), refreshes: 0 };
   const fetchImpl = async (at: any, init: RequestInit = {}) => {
     const url = new URL(String(at));
     const body: any = init.body instanceof URLSearchParams ? Object.fromEntries(init.body) : init.body instanceof FormData ? init.body : typeof init.body === "string" ? JSON.parse(init.body) : init.body;
@@ -59,8 +60,12 @@ function outside() {
     const auth = new Headers(init.headers).get("authorization");
     asked.push({ method, url, auth, body });
     if (url.hostname === "api.deepgram.com") return json({ results: { channels: [{ alternatives: [{ transcript: `heard ${body.length} ${new Headers(init.headers).get("content-type")}`, paragraphs: { transcript: "Speaker 0: Hello" } }] }] } });
-    if (url.pathname === "/user_management/authenticate") return body.code === "bad" ? json({ error: "invalid_grant" }, 400) : json({ user: { id: state.people, email: "ann@example.com", first_name: "Ann" }, access_token: `x.${Buffer.from('{"sid":"session_1"}').toString("base64url")}.y` });
-    if (url.pathname === "/user_management/sessions/revoke") return (state.revoked = body.session_id === "session_1"), json({});
+    if (url.pathname === "/user_management/magic_auth") {
+      const id = `magic_${++ids}`;
+      mails.set(id, { id, email: body.email, code: String(100_000 + ids), expires_at: new Date(Date.now() + 600_000).toISOString() });
+      return json(mails.get(id), 201);
+    }
+    if (url.pathname.startsWith("/user_management/magic_auth/")) return json(mails.get(url.pathname.split("/").at(-1)!) ?? {});
     if (url.pathname === "/oauth2/token") {
       if (body.grant_type === "refresh_token") {
         state.refreshes++;
@@ -129,14 +134,19 @@ async function start(calls: (about: TalkWith) => Call[] = () => [], changes: Par
       const text = await answer.text();
       return { status: answer.status, headers: answer.headers, text, json: answer.headers.get("content-type")?.includes("json") ? JSON.parse(text) : undefined };
     };
-    /** To the other site and back, as a person goes */
-    const through = async (what: string, code = "good") => {
-      const started = await call("POST", `/api/${what}/start`);
+    /** To Box and back, as a person goes */
+    const through = async () => {
+      const started = await call("POST", "/api/box/start");
       assert.equal(started.status, 200, started.text);
-      return call("POST", "/api/back", { code, state: new URL(started.json.url).searchParams.get("state") });
+      return call("POST", "/api/back", { code: "good", state: new URL(started.json.url).searchParams.get("state") });
+    };
+    const signIn = async (email: string) => {
+      const sent = await call("POST", "/api/person/code", { email });
+      assert.equal(sent.text, '{"ok":true}', "the code is not told to the page");
+      return call("POST", "/api/person", { code: [...out.mails.values()].at(-1)!.code });
     };
     await call("GET", "/api/me");
-    return { call, jar, through };
+    return { call, jar, through, signIn };
   };
   const one = await visitor();
   const task = async (body: object = {}) => {
@@ -151,7 +161,7 @@ async function start(calls: (about: TalkWith) => Call[] = () => [], changes: Par
 test("what is picked in Box is copied into the machine, and nothing else", async () => {
   const { call, through, task, out, all, talks } = await start();
   assert.deepEqual((await call("GET", "/api/me")).json.box, { name: null });
-  assert.equal((await through("box")).status, 200);
+  assert.equal((await through()).status, 200);
   assert.deepEqual((await call("GET", "/api/me")).json.box, { name: "Ann's Box" });
   const look = (await call("GET", "/api/box/0")).json;
   assert.deepEqual(look.entries.map((one: any) => one.name), ["Invoices", "secret.txt"]);
@@ -166,7 +176,7 @@ test("what is picked in Box is copied into the machine, and nothing else", async
 
 test("a file that is gone from Box is told before the agent begins", async () => {
   const { through, task, talks } = await start();
-  await through("box");
+  await through();
   const made = await task({ box: [{ type: "file", id: "77", name: "old" }] });
   assert.equal(made.error, "This is not in Box any more");
   assert.equal(talks.length, 0);
@@ -174,7 +184,7 @@ test("a file that is gone from Box is told before the agent begins", async () =>
 
 test("an agent saves into its own folder in Box alone, and a second time as a new version", async () => {
   const { call, through, task, out, heard, talks } = await start(() => [["write_file", { path: "out/report.md", content: "one" }], ["save_to_box", { path: "out/report.md" }], ["write_file", { path: "out/report.md", content: "two" }], ["save_to_box", { path: "out/report.md" }]]);
-  await through("box");
+  await through();
   const made = await task();
   assert.match(heard[1].output, /https:\/\/app\.box\.com\/file\/\d+/);
   const saved = [...out.files.values()].filter((one) => one.name === "report.md");
@@ -191,7 +201,7 @@ test("an agent saves into its own folder in Box alone, and a second time as a ne
 
 test("a Box sign-in is kept sealed, renewed once for many requests, and forgotten when it ends", async () => {
   const { app, call, through, out } = await start();
-  await through("box");
+  await through();
   const [row] = app.db.tasksOf("") as unknown as never[];
   assert.equal(row, undefined);
   out.expire();
@@ -221,34 +231,50 @@ test("a Box or a sign-in counts only in the browser that began it", async () => 
   assert.deepEqual([sent.status, sent.headers.get("location")], [302, "/app?code=a&state=b"]);
 });
 
-test("sign-in comes after the code, brings the tasks along, and ends for good", async () => {
-  const { call, visitor, out } = await start(undefined, { accessCode: "sesame", workos: { id: "client", key: "wk", url: "https://api.workos.com", trusted: true } });
-  assert.equal((await call("POST", "/api/person/start")).status, 403);
-  await call("POST", "/api/code", { code: "sesame" });
-  for (const [method, path] of [["POST", "/api/tasks"], ["POST", "/api/listen"], ["POST", "/api/box/start"], ["GET", "/api/box/0"]]) assert.equal((await call(method, path, { text: "a task" })).status, 401, path);
-  const enter = async (one: Awaited<ReturnType<typeof visitor>>) => {
-    await one.call("POST", "/api/code", { code: "sesame" });
-    return one.through("person");
-  };
-  const first = await visitor();
-  assert.equal((await enter(first)).status, 200);
-  // No secret is sent, only what fits to what the sign-in began with.
-  const handed = out.asked.find((one) => one.url.pathname.endsWith("/authenticate"))!.body;
-  assert.ok(handed.code_verifier.length > 40 && !("client_secret" in handed));
-  assert.deepEqual([(await first.call("GET", "/api/me")).json].map(({ person, signIn }: any) => [person, signIn]), [["Ann", false]]);
-  const { id } = (await first.call("POST", "/api/tasks", { text: "a task" })).json;
+test("sign-in comes after the code, by a code in a mail, and brings the tasks along", async () => {
+  const { call, jar, signIn, visitor, app, out } = await start(undefined, { workos: { key: "wk", url: "https://api.workos.com" } });
+  const { call: locked } = await start(undefined, { accessCode: "sesame", workos: { key: "wk", url: "https://api.workos.com" } });
+  assert.equal((await locked("POST", "/api/person/code", { email: "ann@example.com" })).status, 403);
+  for (const [method, path] of [["POST", "/api/tasks"], ["POST", "/api/listen"], ["POST", "/api/box/start"], ["GET", "/api/box/0"], ["POST", "/api/back"]]) assert.equal((await call(method, path, { text: "a task" })).status, 401, path);
+  // One that was made before there was a sign-in
+  app.db.addTask({ id: "early", owner: "x", title: "Early" });
+  const { createHash } = await import("node:crypto");
+  app.db.move("x", createHash("sha256").update(jar.get("me")!).digest("hex"));
+  assert.equal((await signIn("Ann@Example.com")).status, 200);
+  assert.equal(out.asked[0].auth, "Bearer wk");
+  const me = (await call("GET", "/api/me")).json;
+  assert.deepEqual([me.person, me.signIn, me.tasks.map((one: any) => one.id)], ["ann@example.com", false, ["early"]]);
   // On another device
-  const second = await visitor();
-  assert.equal((await second.call("GET", `/api/tasks/${id}`)).status, 404);
-  await enter(second);
-  assert.equal((await second.call("GET", `/api/tasks/${id}`)).status, 200);
-  await second.call("DELETE", "/api/person");
-  assert.equal(out.revoked, true);
-  assert.equal((await second.call("GET", `/api/tasks/${id}`)).status, 404);
-  out.people = "person-2";
-  await enter(second);
-  assert.equal((await second.call("GET", `/api/tasks/${id}`)).status, 404);
-  assert.equal((await second.through("person", "bad")).status, 502);
+  const other = await visitor();
+  assert.equal((await other.call("GET", "/api/tasks/early")).status, 404);
+  await other.signIn("ann@example.com");
+  assert.equal((await other.call("GET", "/api/tasks/early")).status, 200);
+  await other.call("DELETE", "/api/person");
+  assert.equal((await other.call("GET", "/api/tasks/early")).status, 404);
+  await other.signIn("bob@example.com");
+  assert.equal((await other.call("GET", "/api/tasks/early")).status, 404);
+});
+
+test("a code from a mail is good once, for a while, in its own browser, and not to be guessed", async () => {
+  const { visitor, out } = await start(undefined, { workos: { key: "wk", url: "https://api.workos.com" } });
+  const code = () => [...out.mails.values()].at(-1)!.code;
+  const one = await visitor();
+  assert.equal((await one.call("POST", "/api/person/code", { email: "nobody" })).status, 400);
+  await one.call("POST", "/api/person/code", { email: "ann@example.com" });
+  const kept = one.jar.get("pending")!;
+  assert.ok(!Buffer.from(kept, "base64url").toString("latin1").includes(code()));
+  assert.equal((await (await visitor()).call("POST", "/api/person", { code: code() })).status, 410);
+  assert.equal((await one.call("POST", "/api/person", { code: ` ${code().slice(0, 3)} ${code().slice(3)}` })).status, 200);
+  one.jar.set("pending", kept);
+  assert.equal((await one.call("POST", "/api/person", { code: code() })).status, 410);
+  await one.call("POST", "/api/person/code", { email: "ann@example.com" });
+  const guesses = [];
+  for (let guess = 0; guess < 5; guess++) guesses.push((await one.call("POST", "/api/person", { code: "000000" })).status);
+  assert.deepEqual(guesses, [400, 400, 400, 400, 400]);
+  assert.equal((await one.call("POST", "/api/person", { code: code() })).status, 410);
+  await one.call("POST", "/api/person/code", { email: "ann@example.com" });
+  [...out.mails.values()].at(-1)!.expires_at = new Date(Date.now() - 1).toISOString();
+  assert.equal((await one.call("POST", "/api/person", { code: code() })).status, 410);
 });
 
 test("speech is written down, up to a limit for the day", async () => {

@@ -1,3 +1,5 @@
+import { icon } from "/icons.js";
+
 const $ = (id) => document.getElementById(id);
 const main = $("main");
 let me;
@@ -19,6 +21,11 @@ function el(tag, props = {}, ...children) {
   return made;
 }
 
+/** An icon and a word, as a button has them */
+const label = (node, name, text) => fill(node, icon(name), text);
+/** The shape of what is on its way */
+const bones = (...kinds) => kinds.map((kind) => el("span", { className: `bone ${kind}` }));
+
 async function api(method, path, body) {
   let answer;
   try {
@@ -33,14 +40,15 @@ async function api(method, path, body) {
 
 async function whoAmI() {
   me = await api("GET", "me");
-  $("ai-button").textContent = me.ai ? `AI: ${me.ai.model}` : me.host ? "AI: included" : "Connect your AI";
+  label($("ai-button"), "spark", me.ai ? `AI: ${me.ai.model}` : me.host ? "AI: included" : "Connect your AI");
   $("stand-in").hidden = me.real;
   $("box-button").hidden = !me.box;
-  $("box-button").textContent = me.box?.name ? `Box: ${me.box.name}` : "Connect Box";
+  label($("box-button"), "box", me.box?.name ? `Box: ${me.box.name}` : "Connect Box");
   $("who").hidden = !me.person;
   $("who-name").textContent = me.person ?? "";
   $("find").hidden = !me.memory || me.tasks.length < 2;
   rail();
+  gate();
 }
 /** Tasks that were searched for, in place of all */
 let found;
@@ -48,6 +56,7 @@ function rail() {
   const now = location.hash.slice(2);
   fill($("tasks"), (found ?? me.tasks).map((task) => el("li", {}, el("a", { href: `#/${task.id}`, title: task.title, "aria-current": task.id === now ? "page" : undefined }, task.title))));
 }
+const shut = () => Boolean(me.code || me.signIn);
 const ready = () => !me.code && !me.signIn && Boolean(me.ai || me.host);
 
 /** Runs what a button does once at a time, and says beside it when that fails */
@@ -59,7 +68,7 @@ const doing = (button, error, job) => async (event) => {
     await job();
   } catch (problem) {
     error.textContent = problem.message;
-    if ([401, 402, 403].includes(problem.status)) await whoAmI().then(() => !ready() && openAi(), () => {});
+    if ([401, 402, 403].includes(problem.status)) await whoAmI().then(() => shut() || ready() || openAi(), () => {});
   } finally {
     button.disabled = false;
   }
@@ -74,7 +83,7 @@ function composer({ button, placeholder, draft, send }) {
   const attached = el("span", { className: "attached soft" });
   const pick = el("input", { type: "file", multiple: true, hidden: true, onchange: () => add(pick.files) });
   const three = el("input", { type: "checkbox" });
-  const submit = el("button", { className: "main push" }, button);
+  const submit = el("button", { className: "main push" }, icon("send"), button);
   async function add(more) {
     error.textContent = "";
     const added = [...more];
@@ -84,7 +93,7 @@ function composer({ button, placeholder, draft, send }) {
     pick.value = "";
   }
   const draw = () => fill(attached, files.length + box.length > 0 && [[...files.map((file) => file.name), ...box.map((one) => `${one.name} (Box)`)].join(", "), " ", el("button", { type: "button", className: "small", onclick: () => { files = []; box = []; draw(); } }, "Remove")]);
-  const fromBox = el("button", { type: "button", className: "quiet", onclick: () => pickFromBox((picked) => { box = [...box.filter((one) => !picked.some((other) => other.id === one.id)), ...picked]; draw(); }) }, "From Box");
+  const fromBox = el("button", { type: "button", className: "quiet", onclick: () => pickFromBox((picked) => { box = [...box.filter((one) => !picked.some((other) => other.id === one.id)), ...picked]; draw(); }) }, icon("box"), "From Box");
   const speak = speaker(error, (said) => { text.value = `${text.value.trim()} ${said}`.trim(); sessionStorage.setItem(draft, text.value); text.focus(); });
   const base64 = (file) => new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -106,14 +115,14 @@ function composer({ button, placeholder, draft, send }) {
   text.addEventListener("keydown", (event) => event.key === "Enter" && !event.shiftKey && !event.isComposing && matchMedia("(pointer: fine)").matches && go(event));
   const root = el("form", { className: "composer", onsubmit: go, ondragover: (event) => event.preventDefault(), ondrop: (event) => { event.preventDefault(); add(event.dataTransfer.files); } },
     text, attached,
-    el("div", { className: "row" }, el("button", { type: "button", className: "quiet", onclick: () => pick.click() }, "Add files"), pick, me.box && fromBox, me.voice && speak,
+    el("div", { className: "row" }, el("button", { type: "button", className: "quiet", onclick: () => pick.click() }, icon("clip"), "Add files"), pick, me.box && fromBox, me.voice && speak,
       el("label", { className: "three", title: "Three agents go about it in three ways, each on a copy of the machine. You keep one." }, three, "Try 3 ways"), submit));
   return { root, error, text, submit, set: (value) => { text.value = value; sessionStorage.setItem(draft, value); text.focus(); } };
 }
 
 /** A button that writes down what is said */
 function speaker(error, heard) {
-  const button = el("button", { type: "button", className: "quiet" }, "Speak");
+  const button = el("button", { type: "button", className: "quiet" }, icon("mic"), "Speak");
   let recorder;
   let clock;
   const begin = async () => {
@@ -135,18 +144,18 @@ function speaker(error, heard) {
       const { mimeType } = recorder;
       recorder = undefined;
       button.classList.remove("live");
-      button.textContent = "Writing it down…";
+      label(button, "pen", "Writing it down…");
       try {
         const base64 = await new Promise((resolve) => { const reader = new FileReader(); reader.onload = () => resolve(reader.result.slice(reader.result.indexOf(",") + 1)); reader.readAsDataURL(new Blob(parts, { type: mimeType })); });
         const { text } = await api("POST", "listen", { base64, type: mimeType });
         if (!text) throw new Error("Nothing was heard. Speak a little louder, or type");
         heard(text);
       } finally {
-        button.textContent = "Speak";
+        label(button, "mic", "Speak");
       }
     });
     let seconds = 0;
-    const tell = () => (button.textContent = `Stop, ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`);
+    const tell = () => label(button, "stop", `Stop, ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`);
     clock = setInterval(() => { seconds++; tell(); if (seconds >= 120 || !button.isConnected) recorder?.stop(); }, 1000);
     recorder.start();
     button.classList.add("live");
@@ -159,12 +168,12 @@ function speaker(error, heard) {
 // Home
 
 const STARTS = [
-  ["Make an app", "Build an app to split bills with my three flatmates, in rupees"],
-  ["Research", "Compare the cheapest ways to host a small Postgres database, with prices and links"],
-  ["Test a site", "Test https://example.com on a phone and a desktop screen. Report what is broken or confusing"],
-  ["Work through data", "Look through the spreadsheet I added, find what stands out, and show it in charts"],
-  ["Fix code", "Clone a public GitHub repository, run its tests, and explain what fails: "],
-  ["Write", "Write a two-page guide to moving to Bengaluru, with a checklist for the first week"],
+  ["window", "Make an app", "Build an app to split bills with my three flatmates, in rupees"],
+  ["book", "Research", "Compare the cheapest ways to host a small Postgres database, with prices and links"],
+  ["phone", "Test a site", "Test https://example.com on a phone and a desktop screen. Report what is broken or confusing"],
+  ["chart", "Work through data", "Look through the spreadsheet I added, find what stands out, and show it in charts"],
+  ["wrench", "Fix code", "Clone a public GitHub repository, run its tests, and explain what fails: "],
+  ["pen", "Write", "Write a two-page guide to moving to Bengaluru, with a checklist for the first week"],
 ];
 
 function home() {
@@ -176,7 +185,7 @@ function home() {
     el("h1", {}, "What should be done?"),
     el("p", { className: "lead" }, "You get an agent with a computer of its own. It builds, researches, tests and writes, and shows you the result."),
     box.root, box.error,
-    el("div", { className: "starts" }, STARTS.map(([name, text]) => el("button", { type: "button", onclick: () => box.set(text) }, el("strong", {}, name), el("span", { className: "soft" }, text))))));
+    el("div", { className: "starts" }, STARTS.map(([picture, name, text]) => el("button", { type: "button", onclick: () => box.set(text) }, el("strong", {}, icon(picture), name), el("span", { className: "soft" }, text))))));
 }
 
 // What the agent writes, as text and never as HTML
@@ -226,6 +235,7 @@ const STEPS = {
   bring_files: () => ["Copies the files of an earlier task"],
   web_search: (input) => [`Searches the web: ${input.query}`],
 };
+const SIGNS = { run: "run", read_file: "eye", write_file: "pen", edit_file: "pen", show: "window", transcribe: "mic", save_to_box: "box", recall: "clock", bring_files: "folder", web_search: "globe" };
 function entry(one) {
   if (one.kind === "user") return el("div", { className: "said" }, one.text);
   if (one.kind === "say") return markdown(one.text);
@@ -234,7 +244,7 @@ function entry(one) {
   const running = one.ms === -1;
   const inside = [detail, !["write_file", "edit_file", "show"].includes(one.name) || !one.ok ? one.output : ""].filter(Boolean).join("\n\n");
   return el("details", { className: `step${running ? " now" : one.ok ? "" : " bad"}` },
-    el("summary", {}, name, running ? " …" : one.ms >= 1000 && [" ", el("span", { className: "took" }, time(one.ms))]), inside && el("pre", {}, inside));
+    el("summary", {}, icon(SIGNS[one.name] ?? "run"), name, running ? " …" : one.ms >= 1000 && [" ", el("span", { className: "took" }, time(one.ms))]), inside && el("pre", {}, inside));
 }
 
 /** Keeps the list as it is and changes what changed, so that what is opened stays open */
@@ -255,7 +265,12 @@ function drawLog(node, log, extra = () => null) {
   if (low) node.scrollTop = node.scrollHeight;
 }
 
-const frame = (lane) => el("iframe", { src: lane.url, title: lane.shown, sandbox: "allow-scripts allow-forms allow-modals allow-downloads allow-popups allow-popups-to-escape-sandbox" });
+/** What an agent shows, with its shape until it is there */
+function frame(lane) {
+  const wait = el("div", { className: "arriving", role: "status", "aria-label": "Loading the result" }, bones("title", "line", "line", "block"));
+  return [frameOf(lane, () => wait.remove()), wait];
+}
+const frameOf = (lane, onload) => el("iframe", { onload, src: lane.url, title: lane.shown, sandbox: "allow-scripts allow-forms allow-modals allow-downloads allow-popups allow-popups-to-escape-sandbox" });
 /** Another one when the agent shows something, and when it is done: it may have changed what was shown */
 const frameKey = (lane) => `${lane.id} ${lane.log.filter((one) => one.name === "show" && one.ok && one.ms >= 0).length} ${lane.state === "working"}`;
 
@@ -268,7 +283,7 @@ function onePage(task, look) {
   if (page?.kind !== "one" || page.task !== task.id) {
     const box = composer({ button: "Send", placeholder: "What next?", draft: task.id, send: async (message) => { await api("POST", `tasks/${task.id}/say`, message); await look(); } });
     const log = el("div", { className: "log", "aria-live": "off" });
-    const stop = el("button", { type: "button", className: "quiet" }, "Stop the agent");
+    const stop = el("button", { type: "button", className: "quiet" }, icon("stop"), "Stop the agent");
     stop.addEventListener("click", doing(stop, box.error, async () => { await api("POST", `tasks/${task.id}/stop`); await look(); }));
     const state = el("span", { className: "soft", role: "status" });
     const view = el("div", { className: "frame" });
@@ -282,6 +297,10 @@ function onePage(task, look) {
   let count = -1;
   const before = new Map();
   lane?.log.forEach((one, index) => one.kind === "user" && before.set(index, ++count));
+  if (!lane?.log.length && task.working) {
+    if (!log.querySelector(".starting")) fill(log, el("div", { className: "starting" }, bones("bubble", "line", "line", "line short")));
+    log.drawn = [];
+  } else log.querySelector(".starting")?.remove();
   drawLog(log, lane?.log ?? [], (index) => {
     const saved = before.has(index) && !task.working && task.saved.find((one) => one.messages === before.get(index));
     return saved && goBack(task, saved, look);
@@ -313,28 +332,28 @@ function onePage(task, look) {
   page.drawn = key;
   const turn = (name) => () => { page.tab = name; page.drawn = ""; onePage(task, look); };
   fill(bar,
-    lane.url && el("button", { type: "button", "aria-pressed": String(tab === "result"), onclick: turn("result") }, lane.shown),
-    el("button", { type: "button", "aria-pressed": String(tab === "files"), onclick: turn("files") }, `Files (${files.length})`),
+    lane.url && el("button", { type: "button", "aria-pressed": String(tab === "result"), onclick: turn("result") }, icon("window"), lane.shown),
+    el("button", { type: "button", "aria-pressed": String(tab === "files"), onclick: turn("files") }, icon("folder"), `Files (${files.length})`),
     lane.url && tab === "result" && [
-      el("button", { type: "button", className: "push", onclick: () => { page.drawn = ""; onePage(task, look); } }, "Reload"),
-      el("a", { className: "button", href: lane.url, target: "_blank", rel: "noreferrer", title: "Anyone with this link can use what is shown" }, "Open"),
+      el("button", { type: "button", className: "push", onclick: () => { page.drawn = ""; onePage(task, look); }, "aria-label": "Reload", title: "Reload" }, icon("again")),
+      el("a", { className: "button", href: lane.url, target: "_blank", rel: "noreferrer", title: "Anyone with this link can use what is shown" }, icon("open"), "Open"),
     ]);
-  fill(view, tab === "result" ? frame(lane) : el("ul", { className: "files" }, files.map((file) => el("li", {}, me.box?.name && toBox(task, lane, file.path), el("a", { href: `/api/tasks/${task.id}/file/${lane.id}?path=${encodeURIComponent(file.path)}`, download: "" }, file.path, el("span", { className: "soft" }, file.size < 1000 ? `${file.size} B` : file.size < 1e6 ? `${(file.size / 1000).toFixed(1)} kB` : `${(file.size / 1e6).toFixed(1)} MB`))))));
+  fill(view, tab === "result" ? frame(lane) : el("ul", { className: "files" }, files.map((file) => el("li", {}, me.box?.name && toBox(task, lane, file.path), el("a", { href: `/api/tasks/${task.id}/file/${lane.id}?path=${encodeURIComponent(file.path)}`, download: "" }, el("span", { className: "name" }, icon("file"), file.path), el("span", { className: "soft" }, file.size < 1000 ? `${file.size} B` : file.size < 1e6 ? `${(file.size / 1000).toFixed(1)} kB` : `${(file.size / 1e6).toFixed(1)} MB`))))));
 }
 
 function toBox(task, lane, path) {
   const error = el("span", { className: "error" });
-  const button = el("button", { type: "button", className: "small" }, "Save to Box");
+  const button = el("button", { type: "button", className: "small" }, icon("upload"), "Save to Box");
   button.addEventListener("click", doing(button, error, async () => {
     const { url } = await api("POST", `tasks/${task.id}/box/${lane.id}`, { path });
-    button.replaceWith(el("a", { className: "in-box", href: url, target: "_blank", rel: "noreferrer" }, "Open in Box"));
+    button.replaceWith(el("a", { className: "in-box", href: url, target: "_blank", rel: "noreferrer" }, icon("check"), "Saved. Open in Box"));
   }));
   return el("span", { className: "to-box" }, button, error);
 }
 
 function goBack(task, saved, look) {
   const error = el("span", { className: "error" });
-  const button = el("button", { type: "button", className: "small", title: "The machine goes back too, with its files. What came after is deleted." }, "Go back to before this");
+  const button = el("button", { type: "button", className: "small", title: "The machine goes back too, with its files. What came after is deleted." }, icon("back"), "Go back to before this");
   let sure = false;
   button.addEventListener("click", doing(button, error, async () => {
     if (!sure) { sure = true; button.textContent = "Delete everything after this point?"; return; }
@@ -420,6 +439,7 @@ async function taskPage(id) {
     }
     timer = setTimeout(look, wait);
   };
+  fill(main, el("div", { className: "task alone", role: "status", "aria-label": "Loading" }, el("div", { className: "log" }, bones("bubble", "line", "line", "line short", "block"))));
   await look();
 }
 
@@ -438,12 +458,10 @@ addEventListener("message", (event) => {
 let models = false;
 let after;
 function openAi(then) {
+  if (shut()) return gate();
   after = typeof then === "function" ? then : after;
-  for (const id of ["ai-error", "code-error", "sign-error"]) $(id).textContent = "";
+  $("ai-error").textContent = "";
   $("ai-key").value = "";
-  $("code-form").hidden = !me.code;
-  $("sign-form").hidden = me.code || !me.signIn;
-  $("ai-form").hidden = me.code || me.signIn;
   $("ai-forget").hidden = !me.ai;
   if (me.ai) $("ai-provider").value = me.ai.provider;
   provider();
@@ -486,30 +504,87 @@ $("ai-form").addEventListener("submit", doing($("ai-submit"), $("ai-error"), asy
   await connected();
 }));
 $("ai-forget").addEventListener("click", doing($("ai-forget"), $("ai-error"), async () => { await api("DELETE", "ai"); await whoAmI(); $("ai-dialog").close(); }));
-$("code-form").addEventListener("submit", doing($("code-form").querySelector(".main"), $("code-error"), async () => { await api("POST", "code", { code: $("code").value }); await connected(); }));
 
-// Leaving for a sign-in, and coming back
+// Coming in: the access code, the address, and the code from the mail, one after the other in the same place
 
-async function leave(what) {
-  const { url } = await api("POST", `${what}/start`);
-  sessionStorage.setItem("away", location.hash);
-  location.href = url;
+let mailed = "";
+function gate() {
+  const step = me.code ? "code" : !me.signIn ? "" : mailed ? "pin" : "mail";
+  const before = document.querySelector("#gate form:not([hidden])")?.id;
+  document.body.classList.remove("waiting");
+  document.body.classList.toggle("shut", Boolean(step));
+  $("gate").hidden = !step;
+  for (const name of ["code", "mail", "pin"]) $(`${name}-form`).hidden = name !== step;
+  $("pin-to").textContent = mailed;
+  if (step && before !== `${step}-form`) $(step).focus();
 }
-$("sign-form").addEventListener("submit", doing($("sign-form").querySelector(".main"), $("sign-error"), () => leave("person")));
+const enter = (name, job) => {
+  const button = $(`${name}-form`).querySelector(".main");
+  $(`${name}-form`).addEventListener("submit", doing(button, $(`${name}-error`), async () => {
+    button.classList.add("busy");
+    try { await job(); } finally { button.classList.remove("busy"); }
+  }));
+};
+enter("code", async () => { await api("POST", "code", { code: $("code").value }); await route(); });
+enter("mail", async () => {
+  const email = $("mail").value.trim();
+  await api("POST", "person/code", { email });
+  mailed = email;
+  $("pin").value = $("pin-error").textContent = "";
+  gate();
+});
+enter("pin", async () => { await api("POST", "person", { code: $("pin").value }); mailed = ""; await route(); });
+$("pin").addEventListener("input", () => /^\s*(\d\s*){6}$/.test($("pin").value) && $("pin-form").requestSubmit());
+$("pin-other").addEventListener("click", () => { mailed = ""; gate(); });
+$("pin-again").addEventListener("click", doing($("pin-again"), $("pin-error"), async () => { await api("POST", "person/code", { email: mailed }); $("pin").value = ""; $("pin").focus(); $("pin-again").textContent = "Another code is on its way"; }));
+
 $("sign-out").addEventListener("click", async () => { await api("DELETE", "person").catch(() => {}); found = undefined; location.hash = "#/"; await route(); });
 
+// Box is connected in a window of its own, so that this page stays as it is. The window comes back here with a code, hands
+// it in, tells this page, and closes.
+
+const boxes = new BroadcastChannel("three-wishes-box");
+boxes.onmessage = async ({ data }) => {
+  $("box-connect-error").textContent = data.error ?? "";
+  if (data.error) return;
+  await whoAmI();
+  if ($("box-dialog").open) pickFromBox(picks);
+};
+async function connectBox() {
+  // Opened at once: a browser lets a page do so only right after a press.
+  const own = open("", "", "width=560,height=760");
+  try {
+    const { url } = await api("POST", "box/start");
+    localStorage.setItem("box-window", own ? String(Date.now()) : "");
+    if (own) own.location = url;
+    else location.href = url;
+  } catch (error) {
+    own?.close();
+    throw error;
+  }
+}
+/** Answers whether this is the window that Box was in, which is done with */
 async function comeBack() {
   const query = new URLSearchParams(location.search);
-  if (!query.has("state")) return;
-  history.replaceState(null, "", `/app${sessionStorage.getItem("away") ?? ""}`);
-  sessionStorage.removeItem("away");
+  if (!query.has("state")) return false;
+  history.replaceState(null, "", "/app");
+  const own = Number(localStorage.getItem("box-window")) > Date.now() - 900_000;
+  localStorage.removeItem("box-window");
+  let error;
   try {
-    if (!query.has("code")) throw new Error("It was not connected");
+    if (!query.has("code")) throw new Error("Box was not connected");
     await api("POST", "back", { code: query.get("code"), state: query.get("state") });
-  } catch (error) {
-    $("notice").textContent = error.message;
-    $("notice").hidden = false;
+  } catch (problem) {
+    error = problem.message;
   }
+  if (own) {
+    boxes.postMessage({ error });
+    document.body.replaceChildren(el("p", { className: "done" }, error ?? "Box is connected. You can close this window."));
+    if (!error) window.close();
+    return true;
+  }
+  if (error) { $("notice").textContent = error; $("notice").hidden = false; }
+  return false;
 }
 
 // Files from Box
@@ -518,7 +593,7 @@ let picks;
 let chosen = new Map();
 const closeBox = () => { picks = undefined; $("box-dialog").close(); };
 function pickFromBox(then) {
-  if (me.code || me.signIn) return openAi(() => pickFromBox(then));
+  if (shut()) return gate();
   picks = then;
   chosen = new Map();
   for (const id of ["box-error", "box-connect-error"]) $(id).textContent = "";
@@ -531,7 +606,7 @@ function pickFromBox(then) {
 }
 async function openFolder(id) {
   const list = $("box-list");
-  fill(list, el("li", { className: "soft" }, "Loading…"));
+  fill(list, ["", "short", "", "short", ""].map((kind) => el("li", {}, bones(`line ${kind}`))));
   const count = () => { $("box-add").disabled = !chosen.size; $("box-add").textContent = chosen.size ? `Add ${chosen.size}` : "Add"; };
   count();
   try {
@@ -539,7 +614,7 @@ async function openFolder(id) {
     fill($("box-path"), path.map((one, index) => [index > 0 && el("span", { "aria-hidden": "true" }, "/"), index < path.length - 1 ? el("button", { type: "button", className: "link", onclick: () => openFolder(one.id) }, one.name) : el("strong", {}, one.name)]));
     fill(list, entries.length ? entries.map((one) => {
       const tick = el("input", { type: "checkbox", checked: chosen.has(one.id), "aria-label": `Pick ${one.name}`, onchange: () => { if (tick.checked) chosen.set(one.id, one); else chosen.delete(one.id); count(); } });
-      return el("li", {}, picks && tick, one.type === "folder" ? el("button", { type: "button", className: "link", onclick: () => openFolder(one.id) }, `${one.name}/`) : el("span", {}, one.name));
+      return el("li", {}, picks && tick, one.type === "folder" ? el("button", { type: "button", className: "link", onclick: () => openFolder(one.id) }, icon("folder"), one.name) : el("span", { className: "name" }, icon("file"), one.name));
     }) : el("li", { className: "soft" }, "This folder is empty"));
   } catch (error) {
     fill(list);
@@ -548,7 +623,7 @@ async function openFolder(id) {
   }
 }
 $("box-button").addEventListener("click", () => pickFromBox());
-$("box-go").addEventListener("click", doing($("box-go"), $("box-connect-error"), () => leave("box")));
+$("box-go").addEventListener("click", doing($("box-go"), $("box-connect-error"), connectBox));
 $("box-add").addEventListener("click", () => { picks?.([...chosen.values()]); closeBox(); });
 $("box-forget").addEventListener("click", doing($("box-forget"), $("box-error"), async () => { await api("DELETE", "box"); closeBox(); await whoAmI(); }));
 for (const button of document.querySelectorAll(".closes-box")) button.addEventListener("click", closeBox);
@@ -562,6 +637,7 @@ $("find").addEventListener("submit", async (event) => {
   $("find-says").textContent = "";
   if (about) {
     try {
+      fill($("tasks"), bones("line", "line", "line").map((bone) => el("li", {}, bone)));
       found = (await api("POST", "find", { about })).tasks;
       if (!found.length) $("find-says").textContent = "Nothing like it was found";
     } catch (error) {
@@ -577,6 +653,7 @@ async function route() {
   clearTimeout(timer);
   try {
     await whoAmI();
+    if (shut()) return;
     if (!$("ai-provider").options.length) fill($("ai-provider"), me.providers.map((one) => el("option", { value: one.id }, one.name)));
     if (id) return await taskPage(id);
     visit++;
@@ -588,5 +665,4 @@ async function route() {
   }
 }
 addEventListener("hashchange", route);
-await comeBack();
-await route();
+if (!(await comeBack())) await route();

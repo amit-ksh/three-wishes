@@ -3,3 +3,6 @@ Copyright 2026 amit-ksh
 
 The fonts in public/fonts, Young Serif and Instrument Sans, are under the SIL Open Font License. Their licenses are
 beside them.
+
+The logos in public/logos belong to their owners and say what this is built with. Those of Fly.io, Box, Deepgram, Node.js
+and TypeScript come from Simple Icons (CC0), the others from the companies' own sites.

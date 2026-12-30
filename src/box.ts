@@ -112,7 +112,9 @@ export function createBox({ id, secret }: { id: string; secret: string }, back: 
     signIn: (state: string) => `https://account.box.com/api/oauth2/authorize?${new URLSearchParams({ response_type: "code", client_id: id, redirect_uri: back, state })}`,
 
     async connect(owner: string, code: string) {
-      const fresh = await tokens({ grant_type: "authorization_code", code });
+      const fresh = await tokens({ grant_type: "authorization_code", code }).catch((error) => {
+        throw error instanceof HttpError && error.status === 409 ? new HttpError(400, "Box did not let us in. Try again") : error;
+      });
       db.setBox(owner, { tokens: seal(fresh), name: "" });
       const { name, login } = await json(owner, "GET", "/users/me?fields=name,login");
       db.setBox(owner, { name: String(name || login || "Box").slice(0, 80) });

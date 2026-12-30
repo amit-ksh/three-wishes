@@ -27,9 +27,9 @@ $("play").addEventListener("click", () => {
 $("copy").addEventListener("click", async () => {
   try {
     await navigator.clipboard.writeText($("command").textContent);
-    $("copy").textContent = "Copied";
+    $("copy").lastChild.textContent = "Copied";
   } catch {
     getSelection().selectAllChildren($("command"));
-    $("copy").textContent = "Selected: copy it with your keyboard";
+    $("copy").lastChild.textContent = "Selected: copy it with your keyboard";
   }
 });

@@ -37,7 +37,7 @@ export interface Parts {
   models?: typeof models;
   awake?: () => void;
   memory?: Memory;
-  /** For Box, Deepgram and WorkOS */
+  /** For Box, Deepgram, Pinecone and WorkOS */
   fetch?: typeof fetch;
 }
 
@@ -45,7 +45,6 @@ export interface Parts {
 interface Person {
   id: string;
   name: string;
-  session?: string;
   at: number;
 }
 
@@ -106,8 +105,8 @@ export function createApp(config: Config, parts: Parts) {
   }
 
   const tries = new Map<string, number[]>();
-  function slow(what: string, most: number, ctx: Ctx) {
-    const name = `${what}:${ctx.ip}`;
+  function slow(what: string, most: number, ctx?: Ctx) {
+    const name = `${what}:${ctx?.ip}`;
     const recent = (tries.get(name) ?? []).filter((at) => at > Date.now() - 600_000);
     if (recent.length >= most) throw new HttpError(429, "Too many tries. Wait ten minutes");
     if (tries.size > 10_000) tries.clear();
@@ -184,39 +183,78 @@ export function createApp(config: Config, parts: Parts) {
     setCookie(ctx.res, "pass", passOf(config.accessCode));
   });
 
-  // Signing in, and connecting a Box. Both send the person away and back to the first page with a code, which the page
-  // then hands in. It counts in the browser that began it alone, so nobody is signed in to what is somebody else's.
+  // Signing in: WorkOS sends a code by e-mail, which is typed in here. The code is looked up and compared on this side, so
+  // that a connector can hold the key: signing in through WorkOS itself would want it in what is sent.
 
-  interface Away {
-    to: "box" | "person";
-    browser?: string;
-    at: number;
-    /** Shows WorkOS that whoever hands in the code is who asked for it, in place of a secret (PKCE). Sealed on its way */
-    proof: string;
+  interface Pending {
+    id: string;
+    email: string;
   }
-  const away = (ctx: Ctx, to: Away["to"], proof = "") => seal({ to, browser: browser(ctx), at: Date.now(), proof } satisfies Away);
+  const workos = async (method: string, path: string, body?: unknown): Promise<{ status: number; value: any }> => {
+    const { url, key } = config.workos!;
+    const answer = await fetchImpl(`${url}/user_management/${path}`, {
+      method,
+      headers: { ...(key ? { authorization: `Bearer ${key}` } : {}), ...(body ? { "content-type": "application/json" } : {}) },
+      body: body ? JSON.stringify(body) : undefined,
+      signal: AbortSignal.timeout(20_000),
+    });
+    return { status: answer.status, value: await answer.json().catch(() => ({})) };
+  };
+  /** Codes that were used, or guessed at too often */
+  const spent = new Map<string, number>();
 
-  add("POST", /^\/api\/person\/start$/, (ctx) => {
+  add("POST", /^\/api\/person\/code$/, async (ctx) => {
     withCode(ctx);
     if (!config.workos) throw new HttpError(404, "There is no sign-in here");
-    const proof = randomBytes(32).toString("base64url");
-    const challenge = createHash("sha256").update(proof).digest("base64url");
-    return { url: `https://api.workos.com/user_management/authorize?${new URLSearchParams({ response_type: "code", client_id: config.workos.id, redirect_uri: back, provider: "authkit", state: away(ctx, "person", proof), code_challenge: challenge, code_challenge_method: "S256" })}` };
-  });
-  add("DELETE", /^\/api\/person$/, async (ctx) => {
-    const session = person(ctx)?.session;
-    setCookie(ctx.res, "person", "", 0);
-    // Without this, WorkOS still knows the browser and signs straight back in.
-    if (config.workos?.trusted && session) {
-      const { url, key } = config.workos;
-      await fetchImpl(`${url}/user_management/sessions/revoke`, { method: "POST", headers: { ...(key ? { authorization: `Bearer ${key}` } : {}), "content-type": "application/json" }, body: JSON.stringify({ session_id: session }), signal: AbortSignal.timeout(20_000) }).catch((error) => console.error(`WorkOS: ${error}`));
+    const email = text((await ctx.body()).email, "your e-mail address", 200).toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new HttpError(400, "This is not an e-mail address");
+    slow("mail", 10, ctx);
+    slow(`mail to ${email}`, 5);
+    // The answer has the code in it, and stays here.
+    const { status, value } = await workos("POST", "magic_auth", { email });
+    if (!value.id) {
+      console.error(`WorkOS: ${status} ${value.code ?? value.error} ${value.message ?? value.error_description}`);
+      if (status === 429) throw new HttpError(429, "Too many codes were sent. Wait a minute");
+      throw status === 422 ? new HttpError(400, "No code can be sent to this address") : new HttpError(502, "The code could not be sent. Try again in a minute");
     }
+    setCookie(ctx.res, "pending", seal({ id: value.id, email } satisfies Pending), 600);
   });
+
+  add("POST", /^\/api\/person$/, async (ctx) => {
+    withCode(ctx);
+    if (!config.workos) throw new HttpError(404, "There is no sign-in here");
+    slow("person", 30, ctx);
+    const typed = String((await ctx.body()).code ?? "").replace(/\s/g, "");
+    const pending = unseal<Pending>(cookie(ctx.req, "pending"));
+    const old = new HttpError(410, "This code is not good any more. Get a new one");
+    if (!pending) throw old;
+    const tried = spent.get(pending.id) ?? 0;
+    if (tried >= 5) throw old;
+    if (spent.size > 10_000) spent.clear();
+    spent.set(pending.id, tried + 1);
+    const { value } = await workos("GET", `magic_auth/${encodeURIComponent(pending.id)}`);
+    if (!/^\d{6}$/.test(value.code) || value.email?.toLowerCase() !== pending.email || !(Date.parse(value.expires_at) > Date.now())) throw old;
+    if (!same(typed, value.code)) throw new HttpError(400, "This code is not right. Look at the newest mail");
+    spent.set(pending.id, 5);
+    const before = browser(ctx);
+    if (before) tasks.move(before, hashed(`person:${pending.email}`));
+    setCookie(ctx.res, "pending", "", 0);
+    setCookie(ctx.res, "person", seal({ id: pending.email, name: pending.email, at: Date.now() } satisfies Person));
+  });
+  add("DELETE", /^\/api\/person$/, (ctx) => setCookie(ctx.res, "person", "", 0));
+
+  // Connecting a Box. That sends the person away and back to the first page with a code, which the page then hands in. It
+  // counts in the browser that began it alone, so nobody connects somebody else's by a link.
+
+  interface Away {
+    browser?: string;
+    at: number;
+  }
 
   add("POST", /^\/api\/box\/start$/, (ctx) => {
     letIn(ctx);
     if (!box) throw new HttpError(404, "Box is not set up here");
-    return { url: box.signIn(away(ctx, "box")) };
+    return { url: box.signIn(seal({ browser: browser(ctx), at: Date.now() } satisfies Away)) };
   });
   add("DELETE", /^\/api\/box$/, (ctx) => box?.forget(owner(ctx) ?? ""));
   add("GET", /^\/api\/box\/(\d{1,20})$/, (ctx) => {
@@ -225,45 +263,14 @@ export function createApp(config: Config, parts: Parts) {
     return box.look(owner(ctx) ?? "", ctx.params[0]);
   });
 
-  async function signIn(ctx: Ctx, code: string, proof: string) {
-    const answer = await fetchImpl("https://api.workos.com/user_management/authenticate", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ client_id: config.workos!.id, grant_type: "authorization_code", code, code_verifier: proof }),
-      signal: AbortSignal.timeout(20_000),
-    });
-    const got = (await answer.json().catch(() => ({}))) as { user?: { id: string; email: string; first_name?: string }; access_token?: string; error?: string };
-    if (!answer.ok || !got.user) {
-      console.error(`WorkOS: ${answer.status} ${got.error}`);
-      throw new HttpError(502, "The sign-in did not work. Try again");
-    }
-    let session: string | undefined;
-    try {
-      // The token came straight from WorkOS, so it is only read.
-      session = JSON.parse(Buffer.from(got.access_token!.split(".")[1], "base64url").toString("utf8")).sid;
-    } catch {
-      // Signing out ends it here alone then.
-    }
-    const one: Person = { id: got.user.id, name: (got.user.first_name || got.user.email).slice(0, 80), session, at: Date.now() };
-    const before = browser(ctx);
-    if (before) tasks.move(before, hashed(`person:${one.id}`));
-    setCookie(ctx.res, "person", seal(one));
-  }
-
   add("POST", /^\/api\/back$/, async (ctx) => {
     slow("back", 30, ctx);
+    letIn(ctx);
+    if (!box) throw new HttpError(404, "Box is not set up here");
     const asked = await ctx.body();
     const state = unseal<Away>(String(asked.state ?? ""));
     if (!state?.browser || state.browser !== browser(ctx) || state.at < Date.now() - 900_000) throw new HttpError(400, "This took too long, or began in another browser. Try again");
-    const code = text(asked.code, "the code", 2_000);
-    if (state.to === "person" && config.workos) {
-      withCode(ctx);
-      await signIn(ctx, code, state.proof);
-    } else if (state.to === "box" && box) {
-      letIn(ctx);
-      await box.connect(owner(ctx)!, code);
-    }
-    return { to: state.to };
+    await box.connect(owner(ctx)!, text(asked.code, "the code", 2_000));
   });
 
   // Speech

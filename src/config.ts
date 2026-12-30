@@ -16,7 +16,7 @@ export interface Config {
   hostAi?: { provider: string; key?: string; baseUrl?: string; model: string; trusted?: boolean };
   accessCode?: string;
   /** Sign-in by WorkOS, asked for after the code, so that tasks follow a person to other devices */
-  workos?: { id: string; key?: string; url: string; trusted: boolean };
+  workos?: { key?: string; url: string };
   /** An app in Box, by which visitors connect their own */
   box?: { id: string; secret: string };
   /** Speech to text */
@@ -57,7 +57,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     image: env.MACHINE_IMAGE || "three-wishes-machine",
     hostAi,
     accessCode: env.ACCESS_CODE || undefined,
-    workos: env.WORKOS_CLIENT_ID ? { id: env.WORKOS_CLIENT_ID, key: env.WORKOS_API_KEY || undefined, url: trimmed(env.WORKOS_URL) ?? "https://api.workos.com", trusted: Boolean(env.WORKOS_API_KEY || env.WORKOS_URL) } : undefined,
+    workos: env.WORKOS_API_KEY || env.WORKOS_URL ? { key: env.WORKOS_API_KEY || undefined, url: trimmed(env.WORKOS_URL) ?? "https://api.workos.com" } : undefined,
     box: env.BOX_CLIENT_ID && env.BOX_CLIENT_SECRET ? { id: env.BOX_CLIENT_ID, secret: env.BOX_CLIENT_SECRET } : undefined,
     deepgram: env.DEEPGRAM_API_KEY || env.DEEPGRAM_URL ? { url: trimmed(env.DEEPGRAM_URL) ?? "https://api.deepgram.com", key: env.DEEPGRAM_API_KEY || undefined } : undefined,
     pinecone: env.PINECONE_API_KEY || env.PINECONE_URL ? { key: env.PINECONE_API_KEY || undefined, url: trimmed(env.PINECONE_URL) ?? "https://api.pinecone.io", index: env.PINECONE_INDEX || "three-wishes", gateway: Boolean(env.PINECONE_URL) } : undefined,

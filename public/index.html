@@ -13,23 +13,38 @@
 <link rel="preload" href="/fonts/display.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/app.css">
 <link rel="stylesheet" href="/site.css">
+<script src="/icons.js" type="module"></script>
 <script src="/site.js" type="module"></script>
 </head>
 <body class="site">
 <header class="night">
   <nav class="top" aria-label="Main">
     <a class="brand" href="/">Three Wishes</a>
-    <a class="plain" href="#video">Demo video</a>
-    <a class="plain" href="https://github.com/amit-ksh/three-wishes">Code</a>
-    <a class="button" href="/app">Open the workspace</a>
+    <a class="plain" href="#video" data-icon="play">Demo video</a>
+    <a class="plain" href="https://github.com/amit-ksh/three-wishes" data-icon="code">Code</a>
+    <a class="button" href="/app" data-icon="window">Open the workspace</a>
   </nav>
   <div class="hero">
     <h1>One wish, granted three ways</h1>
     <p>An AI agent with a Linux computer of its own does your task. Or three of them do, each in another way, and you keep the best.</p>
     <form id="wish" class="composer">
       <textarea id="wish-text" rows="2" maxlength="20000" aria-label="What should be done?">Build a small app to split a restaurant bill with friends, in rupees, with a tip</textarea>
-      <div class="row"><span class="soft">Starting a task needs an access code</span><button class="main push">Take it to the workspace</button></div>
+      <div class="row"><span class="soft">Early access: you need a code to come in</span><button class="main push" data-icon="send">Take it to the workspace</button></div>
     </form>
+    <div class="built">
+      <p>Built with</p>
+      <ul>
+        <li><a href="https://fly.io/sprites"><img src="/logos/fly.svg" width="28" height="28" alt="">Fly Sprites</a></li>
+        <li><a href="https://virtax.dev"><img src="/logos/virtax.png" width="28" height="28" alt="">virtax</a></li>
+        <li><a href="https://developer.box.com"><img src="/logos/box.svg" width="28" height="28" alt="">Box</a></li>
+        <li><a href="https://deepgram.com"><img src="/logos/deepgram.svg" width="28" height="28" alt="">Deepgram</a></li>
+        <li><a href="https://www.pinecone.io"><img src="/logos/pinecone.png" width="28" height="28" alt="">Pinecone</a></li>
+        <li><a href="https://workos.com"><img src="/logos/workos.png" width="28" height="28" alt="">WorkOS</a></li>
+        <li><a href="https://fireworks.ai"><img src="/logos/fireworks.svg" width="28" height="28" alt="">Fireworks</a></li>
+        <li><a href="https://nodejs.org"><img src="/logos/node.svg" width="28" height="28" alt="">Node.js</a></li>
+        <li><a href="https://www.typescriptlang.org"><img src="/logos/typescript.svg" width="28" height="28" alt="">TypeScript</a></li>
+      </ul>
+    </div>
   </div>
   <div class="answers">
     <figure class="arch"><figcaption><h2>Per-item claiming</h2><p>Friends tick what they shared</p></figcaption><img src="/pictures/door-1.jpg" width="488" height="606" alt="An app with a list of dishes, a tip and a tax field"></figure>
@@ -74,7 +89,7 @@
     <h2>Have one of your own</h2>
     <p>It is open source. One command puts all of it on a fresh server.</p>
     <pre id="command">curl -fsSL https://raw.githubusercontent.com/amit-ksh/three-wishes/main/install.sh | bash</pre>
-    <div class="row"><button type="button" id="copy">Copy the command</button><a class="button" href="https://github.com/amit-ksh/three-wishes/blob/main/SELF-HOSTING.md">What the server needs</a></div>
+    <div class="row"><button type="button" id="copy" data-icon="copy">Copy the command</button><a class="button" href="https://github.com/amit-ksh/three-wishes/blob/main/SELF-HOSTING.md" data-icon="book">What the server needs</a></div>
   </section>
 </main>
 <footer class="end"><span class="brand">Three Wishes</span><a href="/app">Open the workspace</a><a href="https://github.com/amit-ksh/three-wishes">Code on GitHub</a></footer>
